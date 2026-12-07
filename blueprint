@@ -1,0 +1,535 @@
+**I’d build Blindspot as a local CLI that turns mutation-testing results into understandable behavior questions—and verifies whether a new test actually adds detection.**
+
+My recommended starting stack is **TypeScript + Vitest + StrykerJS**, with a readable local report and an optional handoff to the developer’s existing AI coding assistant.
+
+There is one significant adjustment to the original concept: **the basic workflow already overlaps substantially with Tautest.** Blindspot’s value needs to come from a carefully designed review experience, clear evidence, and a narrow scope that works reliably.
+
+I’ve saved the complete implementation plan here: blindspot-plan.md[blindspot-plan.md](sandbox:/workspace/scratch/0662030c8187/blindspot-plan.md).
+
+## 1. Define the product around a specific question
+
+Keep the name and tagline:
+
+# **blindspot.**
+### **Test the tests.**
+
+For the product description, I would use:
+
+> **Find behavior changes your tests miss. Understand what needs another check. Verify that your new test catches it.**
+
+The question Blindspot should help developers answer is:
+
+> “My tests pass, but which important behaviors could change without those tests noticing?”
+
+That is concrete enough to demonstrate and useful even without AI.
+
+### The first target user
+
+Start with this situation:
+
+> A developer uses an AI coding assistant to modify a small TypeScript module. The assistant also writes tests. Everything passes, but the developer wants help deciding what deserves closer review before committing.
+
+The initial targets should be ordinary application logic:
+
+- Eligibility and permission conditions.
+- Input validation and empty-input behavior.
+- Calculations and discounts.
+- Limits, thresholds, and boundary conditions.
+- Error paths.
+
+The first version should work especially well on a small module with fast, deterministic unit tests. That makes the result easier to understand and keeps compatibility manageable.
+
+### Two questions must remain separate
+
+Blindspot should distinguish:
+
+| Question | Evidence needed |
+|---|---|
+| **Does this test detect the modified behavior?** | Execution against the original and the particular mutation. |
+| **Is the expected behavior correct?** | An accepted requirement, specification, or example. |
+
+This distinction matters to the problem you identified. If the implementation and its tests share an incorrect assumption, adding more tests around that assumption can still preserve the mistake.
+
+Blindspot should therefore let the developer attach a short behavior note, such as:
+
+> “An order with a subtotal of exactly 100 qualifies for free shipping.”
+
+That note gives the proposed assertion a stated basis beyond whatever the current implementation happens to do.
+
+## 2. What the existing tools mean for your positioning
+
+I checked the current documentation and source material. These are documented capabilities; I did not run a benchmark or certify the tools’ behavior.
+
+| Existing work | Relevant capability | Implication for Blindspot |
+|---|---|---|
+| **StrykerJS** | Official Vitest integration, mutation execution, structured reports, and focused scans. | Use it as the engine. |
+| **Tautest** | Changed-line mutation testing, readable reports, coding-agent prompts, report analysis, and verification against a selected survivor. | Readable explanations and a verification command alone are already established features. |
+| **mutmut** | Python mutation testing integrated with pytest and an interactive review workflow. | Python remains a viable alternative ecosystem. |
+
+These capabilities are documented in the respective projects. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/vitest-runner/?utm_source=chatgpt.com)
+
+Mutation-guided AI test generation is also an established research direction. Meta’s ACH work describes generating tests that catch previously undetected mutations. [arxiv.org](https://arxiv.org/abs/2501.12862?utm_source=chatgpt.com)
+
+### The differentiation I would investigate
+
+**Make the developer’s reasoning and the new test’s contribution visible.**
+
+A finding should help the user move through three decisions:
+
+1. **Understand the change:** What behavior could change without detection?
+2. **Decide the rule:** What should happen for the distinguishing input?
+3. **Check the contribution:** Did the newly added test detect that change?
+
+For example:
+
+> “Changing `>= 100` to `> 100` was not detected. Should exactly 100 qualify?”
+
+That is a useful starting point for someone who does not know mutation-testing terminology.
+
+Tautest’s own verification guide explains that attributing a kill to a file containing both old and new tests does not, by itself, establish the new test’s contribution. Blindspot could make the old-suite versus expanded-suite comparison an automatic, prominent part of the experience. [GitHub](https://github.com/canblmz1/tautest/blob/main/docs/STRYKER_REVIEW.md?utm_source=chatgpt.com)
+
+**Treat this as a product hypothesis to validate.** It is not yet a proven competitive advantage.
+
+Before building a large CLI, show several developers five to ten findings in both an existing report and your proposed format. See whether Blindspot helps them understand the behavior, choose a sensible assertion, and interpret the evidence correctly.
+
+For your portfolio, implementing this carefully is valuable engineering work. For adoption, you will also need evidence that the experience helps people enough to use another tool.
+
+## 3. The example that should drive the entire MVP
+
+Start with one small, understandable demonstration.
+
+Suppose the requirement is:
+
+> Orders with a subtotal of at least 100 qualify for free shipping.
+
+The implementation is:
+
+```ts
+export function qualifiesForFreeShipping(subtotal: number): boolean {
+  return subtotal >= 100;
+}
+```
+
+The existing tests check:
+
+```ts
+expect(qualifiesForFreeShipping(80)).toBe(false);
+expect(qualifiesForFreeShipping(120)).toBe(true);
+```
+
+Both tests pass.
+
+Blindspot asks the mutation engine to change:
+
+```diff
+- return subtotal >= 100;
++ return subtotal > 100;
+```
+
+The existing tests still pass because neither checks exactly 100.
+
+### What the finding should say
+
+> **The exact threshold is not distinguished by these tests.**
+>
+> Changing the condition to exclude a subtotal of exactly 100 was not detected.
+>
+> Your behavior note says 100 should qualify. Add a test for that boundary.
+
+A candidate test would be:
+
+```ts
+it('includes a subtotal of exactly 100', () => {
+  expect(qualifiesForFreeShipping(100)).toBe(true);
+});
+```
+
+### What verification should establish
+
+| Program | Existing tests | Existing tests + candidate |
+|---|---|---|
+| Original: `subtotal >= 100` | Pass | Pass |
+| Mutation: `subtotal > 100` | Pass | Fail in the new boundary test |
+
+These are the expected outcomes for this illustrative example. In the actual product, every cell must come from execution.
+
+The result should say:
+
+> **The new boundary test detects this mutation.**
+
+Then separately show:
+
+> **Expected behavior:** Exactly 100 qualifies.  
+> **Basis:** The supplied shipping requirement.
+
+This is a strong demo because a viewer can understand the weakness, the intended rule, the new assertion, and the evidence in under a minute.
+
+### A useful outcome when the original fails
+
+Suppose the candidate follows the requirement but fails against the original implementation.
+
+Blindspot should preserve that discrepancy:
+
+> “The proposed test conflicts with the current implementation.”
+
+That may reveal an implementation bug or an incorrect requirement. It should not quietly change the expected result just to obtain a green test suite.
+
+## 4. Choose TypeScript for the first version
+
+My recommendation is:
+
+| Component | Proposed choice |
+|---|---|
+| Implementation language | TypeScript |
+| Runtime | Node.js |
+| Supported test runner | Vitest in Node mode |
+| Mutation engine | StrykerJS |
+| Interface | CLI |
+| Detailed report | Static local HTML |
+| Integration format | Versioned JSON |
+| Initial AI workflow | Export a focused prompt to an existing assistant |
+
+Stryker’s official Vitest runner uses the project’s installed Vitest. Its documentation also identifies limitations such as unsupported Browser Mode, which supports keeping the initial compatibility boundary narrow. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/vitest-runner/?utm_source=chatgpt.com)
+
+### Why this stack fits
+
+The CLI, test runner, configuration, and mutation engine all sit in the same ecosystem. That should make it easier to build and debug the end-to-end workflow.
+
+I would start with:
+
+- One package.
+- Locally installed dependencies.
+- One tested Node/Vitest/Stryker version combination.
+- Explicit source-file selection.
+- Fast unit tests with no live external services.
+- Windows and Linux as release gates.
+
+Expand the compatibility matrix only after testing it.
+
+### What about Rust?
+
+For this version, a Rust CLI would still need Node, Vitest, and Stryker to execute the target project’s tests. It would add another integration and packaging boundary before you know that orchestration is a meaningful performance bottleneck.
+
+I would build the first version in TypeScript, measure it, and reconsider individual components if profiling reveals a worthwhile opportunity.
+
+### What about Python?
+
+Python and pytest would also be a reasonable first ecosystem, especially if your earliest users mainly build Python applications. The important decision is to support **one ecosystem thoroughly**.
+
+My recommendation here is TypeScript because it aligns well with the proposed developer workflow and gives you a direct Stryker/Vitest integration path.
+
+## 5. Keep v0.1 small, but complete
+
+The first release should take a developer through a complete useful session.
+
+| Feature | What v0.1 needs to do |
+|---|---|
+| **Environment checks** | Explain unsupported versions or project layouts before starting. |
+| **Baseline execution** | Establish that the selected tests pass before interpreting mutations. |
+| **Focused scan** | Analyze an explicitly selected source file or small folder. |
+| **Readable findings** | Show the original expression, replacement, outcome, and behavior question. |
+| **Behavior notes** | Let the user supply the intended rule or mark it unresolved. |
+| **Assistant handoff** | Export one finding with enough context to draft a focused test. |
+| **Candidate verification** | Compare the original and target mutation with the old and expanded suites. |
+| **Local reports** | Produce terminal output, JSON, and a static HTML report. |
+| **Bounded execution** | Handle cancellation and exhausted budgets honestly. |
+
+For candidate verification, I would initially accept **a patch that adds one standalone Vitest test file**. That avoids confusing new assertions with existing tests and keeps the comparison easier to explain.
+
+I would also restrict the first verifier to targets originally reported as **`Survived`**. Uncovered mutations should remain visible, with guidance to inspect test selection and instrumentation. Their execution evidence is different, so they deserve a separate verification contract later.
+
+### Proposed command experience
+
+These are interface sketches, not commands for an existing published Blindspot package:
+
+```bash
+blindspot doctor
+
+blindspot scan src/shipping.ts
+
+blindspot analyze --from reports/mutation/mutation.json
+
+blindspot prompt BS-001 \
+  --requirement "A subtotal of exactly 100 qualifies."
+
+blindspot verify BS-001 --patch candidate.patch
+```
+
+The report-import command provides a useful entry point for developers who already run Stryker. They can inspect a report without changing their existing test setup.
+
+### Features to schedule after the core
+
+Once the local workflow is reliable, the next additions could be:
+
+| Later feature | Reason to add it |
+|---|---|
+| Direct AI-provider integration | Draft explanations and candidate tests inside the workflow. |
+| Changed-line scanning | Make review of a branch more convenient. |
+| Advisory GitHub Action | Put evidence into a job summary and downloadable artifact. |
+| Agent skill | Let coding assistants use the CLI and interpret its JSON consistently. |
+| Richer test patches | Support modifications to existing tests and fixtures. |
+| Another ecosystem | Serve a demonstrated group of users beyond TypeScript. |
+
+A hosted execution service, automatic pull requests, and an editor extension would each introduce substantial work. They should follow evidence of demand.
+
+## 6. Design the report around decisions
+
+Your original presentation has a good visual hook:
+
+- Tests passing.
+- High code coverage.
+- Undetected mutations.
+
+For the real product, the most useful part should be the finding beneath those numbers.
+
+### A finding card could look like this
+
+**BS-001 — Should exactly 100 qualify?**
+
+| Field | Example |
+|---|---|
+| Location | `src/shipping.ts`, comparison expression |
+| Original | `subtotal >= 100` |
+| Mutation | `subtotal > 100` |
+| Observed outcome | Existing tests did not detect the change |
+| Intended behavior | Exactly 100 qualifies |
+| Requirement source | User-supplied shipping rule |
+| Suggested check | Assert the result for input `100` |
+| Verification | Pending, detected, ineffective, or inconclusive |
+
+Let the user inspect the underlying mutation and execution details without requiring them to read raw JSON.
+
+### Group related results carefully
+
+Several mutations at one expression may represent the same behavior question. Grouping them can reduce noise, but preserve each raw outcome.
+
+For example:
+
+> “Three mutations affect how this threshold behaves.”
+
+That gives the developer a manageable review item while keeping the evidence accessible.
+
+### Make the headline numbers traceable
+
+For a real report:
+
+- **Test count** comes from the actual selected baseline run.
+- **Code coverage** comes from a matching coverage report, or displays “not measured.”
+- **Undetected mutations** separates survivors from uncovered mutations.
+- **Scope** identifies the files, exclusions, and whether the run completed.
+- **Verified improvements** counts only candidate contributions that were actually checked.
+
+Stryker’s Vitest runner disables ordinary coverage reporting while using its own mutation-coverage mechanism, so the dashboard cannot assume a normal line-coverage percentage is automatically available. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/vitest-runner/?utm_source=chatgpt.com)
+
+Your illustrative “48/48, 96%, 7” design can remain a mockup. Replace those values with recorded results when you publish the demo.
+
+## 7. Give AI a bounded, useful role
+
+AI can help with:
+
+- Explaining the behavior difference.
+- Suggesting an input that distinguishes the two versions.
+- Drafting a test from an accepted requirement.
+- Summarizing why a candidate failed.
+- Producing a concise review note.
+
+Execution should determine whether tests passed and whether the mutation was detected.
+
+### Start with the user’s existing assistant
+
+For v0.1, I would export a focused prompt containing:
+
+1. The original expression and replacement.
+2. The relevant function and imports.
+3. Relevant existing tests.
+4. The stated behavior rule.
+5. The observed mutation result.
+6. A request for a small test-only patch.
+7. An instruction to state assumptions.
+
+That lets developers use their current assistant without making an API key a prerequisite for trying Blindspot.
+
+The assistant’s output remains a **candidate** until Blindspot runs the verification.
+
+### Add direct AI calls later
+
+When you add a provider integration:
+
+- Send only the selected context.
+- Make transmission explicit.
+- Keep keys in the user’s environment.
+- Bound the number of attempts and the token budget.
+- Preserve assumptions in the report.
+- Keep the core scan usable without a model.
+
+A remote provider receives the chosen context; local scanning should remain usable independently.
+
+The most important design rule is simple: **a model response cannot assign itself a verified result.**
+
+## 8. Build the evidence model before polishing the interface
+
+I would use one TypeScript package with a few clear internal modules:
+
+| Module | Responsibility |
+|---|---|
+| **Preflight** | Check the environment, scope, and baseline. |
+| **Engine adapter** | Configure and run Stryker; collect structured results. |
+| **Evidence model** | Preserve mutation outcomes, source identity, and provenance. |
+| **Review layer** | Produce behavior questions, notes, and assistant prompts. |
+| **Verification runner** | Evaluate the candidate in disposable workspaces. |
+| **Renderer** | Generate terminal, JSON, and HTML views. |
+| **Optional AI adapter** | Propose explanations and tests from selected context. |
+
+Stryker already documents JSON reporting, source-file and line-range selection, temporary working copies, and execution controls. Those are the appropriate starting interfaces. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/configuration/?utm_source=chatgpt.com)
+
+The report schema includes source, mutation locations, statuses, and optional coverage and killing-test attribution. Blindspot must handle absent optional evidence explicitly. [GitHub](https://github.com/stryker-mutator/mutation-testing-elements/blob/master/packages/report-schema/src/mutation-testing-report-schema.json?utm_source=chatgpt.com)
+
+### The main technical uncertainty: exact-target verification
+
+Do not design around an assumed API that can replay any saved mutation ID.
+
+The documented approach is to run mutations again over a focused source range. That range may generate several mutations. Blindspot then needs to identify the same target from its:
+
+- Source hash.
+- File and location.
+- Mutation operator.
+- Replacement expression.
+
+Stryker documents focused reruns, including forcing execution when incremental mode is involved. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/incremental/?utm_source=chatgpt.com)
+
+A report ID alone should not be treated as stable identity across runs.
+
+**The first engineering spike should establish that this target can be matched and its failure attributed to the new test.**
+
+If the adapter can establish only that a named test failed, show that narrower fact. Stronger claims about the precise failing assertion require corresponding evidence.
+
+### What to retain for reproducibility
+
+Each verification result should record the source and test snapshot, candidate patch, target fingerprint, tool versions, effective configuration, commands, and outcomes.
+
+If the developer changes the source or old tests after a scan, the result should become stale for the current checkout. Preserve the old evidence with its snapshot and require a fresh comparison.
+
+Use fresh execution for verification. Incremental caching can be a later convenience for scans; the engine documents limits around changes outside the mutated source and test files. [Stryker Mutator](https://stryker-mutator.io/docs/stryker-js/incremental/?utm_source=chatgpt.com)
+
+## 9. Make false assurance a first-class engineering concern
+
+The biggest product failure would be reporting that a test is useful when the execution does not establish that.
+
+A candidate should earn a verified detection result only when:
+
+1. The original source and old suite match the analyzed snapshot.
+2. The old suite still passes on the original.
+3. The old suite still misses the target mutation.
+4. The new test and expanded suite pass on the original.
+5. The exact target mutation fails in the new test.
+6. The available diagnostics support the claimed reason.
+7. The result is not a setup failure, crash, timeout, or unstable comparison.
+
+The first version’s standalone-test-file restriction helps make this tractable.
+
+### Handle the other outcomes clearly
+
+A survivor deserves investigation; it is not automatically a production defect. Some mutations are equivalent and do not create an observable behavior difference. [Stryker Mutator](https://stryker-mutator.io/docs/mutation-testing-elements/equivalent-mutants/?utm_source=chatgpt.com)
+
+Keep raw statuses visible. In particular, Stryker counts timeouts as detected in its native score. Blindspot should preserve that definition while showing timeouts separately from assertion failures. [Stryker Mutator](https://stryker-mutator.io/docs/mutation-testing-elements/mutant-states-and-metrics/?utm_source=chatgpt.com)
+
+Also:
+
+- A missing test selection cannot produce a reassuring success state.
+- An incomplete run must remain visibly incomplete.
+- No applicable mutations should produce “not applicable,” not an invented perfect score.
+- A targeted success cannot update the project-wide score without a comparable new scan.
+- A manual equivalence judgment should retain its reason and the original result.
+
+### Keep execution local and understandable
+
+Use disposable copies and keep in-place mutation disabled. Temporary source copies protect the original files from mutation; they are not operating-system isolation for arbitrary test code. The initial product should run trusted local projects.
+
+Give cancellation, child-process cleanup, and preservation of uncommitted work proper attention. These are practical parts of making a developer tool dependable.
+
+## 10. Build it in stages with explicit exit conditions
+
+I would plan approximately **three to five focused working weeks**, with more calendar time if you build it alongside your job. That is an estimate; integration difficulties may change it.
+
+| Stage | Deliverable | Exit condition |
+|---|---|---|
+| **1. Product comparison and fixture** | One written behavior rule, weak tests, and a review prototype. | The product hypothesis is clear and the example is understandable. |
+| **2. Engine spike** | Baseline run, known survivor, structured report, and focused rerun. | The same target can be identified reliably. |
+| **3. CLI and evidence model** | Checks, scan/import commands, statuses, cancellation, and snapshots. | Failures cannot masquerade as successful analysis. |
+| **4. Review experience** | Local report, behavior notes, and assistant prompt export. | A developer can act on one finding without reading raw output. |
+| **5. Candidate verification** | Restricted test patch and fresh old/new comparisons. | Useful candidates pass; ineffective and broken candidates are rejected appropriately. |
+| **6. External trials and release** | Reproducible examples, compatibility documentation, and user feedback. | The workflow works beyond your own demonstration project. |
+
+I would implement the verification spike before investing heavily in the report’s visual design. It resolves the most consequential uncertainty.
+
+### A reasonable first performance approach
+
+Start with explicit small scopes and a configurable total run budget. Measure:
+
+- Baseline time.
+- Mutation time.
+- Verification time.
+- Time to the first useful finding.
+- Number of mutations actually executed.
+
+Publish the environment with those measurements. Avoid promising a universal runtime before testing representative projects.
+
+## 11. Validate both the tool and the user experience
+
+Blindspot needs tests that challenge its claims.
+
+### Technical acceptance cases
+
+| Case | Required outcome |
+|---|---|
+| A useful boundary test | Original passes; old mutant control survives; new test detects the target. |
+| A candidate with the wrong expected value | Original fails; no verified label. |
+| A passing but ineffective candidate | Mutation survives; candidate remains unverified. |
+| Another test kills the mutation | No unsupported credit to the candidate. |
+| Import or setup failure | Execution problem, not useful detection. |
+| Timeout or invalid mutation | Accurate raw outcome. |
+| Changed source or configuration | Stale result requiring a new comparison. |
+| Cancellation | Incomplete result and clean process handling. |
+
+Include an equivalent mutation and an intentionally unstable case in the fixture corpus. Those examples demonstrate that the product can recognize limits.
+
+### Early user evaluation
+
+Try the tool with around five developers unfamiliar with mutation testing and three independent compatible projects.
+
+Measure whether users can:
+
+- Finish setup.
+- Explain what a finding means.
+- Identify the missing product decision.
+- Write or obtain a useful candidate.
+- Understand what verification establishes.
+- Recognize an inconclusive result.
+
+Compare the experience with existing reports using the same underlying findings. Counterbalance the order so familiarity does not favor the second interface.
+
+This is a small pilot, but it can expose real misunderstandings and guide the next release. Record failed attempts and unsupported setups alongside successes.
+
+## 12. What will make this strong in your GitHub portfolio
+
+For your goal of building open-source work employers can examine, the strongest evidence will be the engineering decisions and reproducible results.
+
+Your repository should make these easy to assess:
+
+- **A runnable demonstration:** passing tests, a missed mutation, and a new test with recorded verification.
+- **Clear ownership of the work:** credit Stryker’s engine and explain Blindspot’s review and verification contributions.
+- **A supported compatibility matrix:** precise tested environments.
+- **An architecture note:** why the components exist and where evidence comes from.
+- **Negative controls:** examples where the tool correctly refuses a verified result.
+- **An evaluation report:** commands, environments, outcomes, and failed attempts.
+- **Contribution material:** clear setup, contribution instructions, license selection, and issue templates.
+
+When you add CI integration, start with an advisory job summary and artifact. That provides value without immediately turning every survivor into a blocking gate.
+
+An agent skill can follow once the CLI and JSON contract are stable. Its job would be to guide an assistant through selecting a finding, preserving the intended rule, drafting a test, and reporting the actual verification result.
+
+The first GitHub milestone I would create is:
+
+> **Demonstrate one mutation that the existing suite misses and a new boundary test detects, while preserving the original source and retaining reproducible evidence.**
+
+That milestone gives Blindspot a concrete technical foundation and a clear demonstration. The report, AI assistance, and broader integrations can then build on a result you can defend.

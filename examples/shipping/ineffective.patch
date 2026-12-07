@@ -1,0 +1,9 @@
+--- /dev/null
++++ b/test/another-high.test.ts
+@@ -0,0 +1,6 @@
++import { expect, it } from 'vitest';
++import { qualifiesForFreeShipping } from '../src/shipping';
++
++it('ships a larger order for free', () => {
++  expect(qualifiesForFreeShipping(150)).toBe(true);
++});

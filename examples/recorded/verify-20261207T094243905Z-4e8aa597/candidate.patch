@@ -1,0 +1,11 @@
+diff --git a/test/boundary.test.ts b/test/boundary.test.ts
+new file mode 100644
+--- /dev/null
++++ b/test/boundary.test.ts
+@@ -0,0 +1,6 @@
++import { expect, it } from 'vitest';
++import { qualifiesForFreeShipping } from '../src/shipping';
++
++it('includes a subtotal of exactly 100', () => {
++  expect(qualifiesForFreeShipping(100)).toBe(true);
++});

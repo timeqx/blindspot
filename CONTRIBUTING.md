@@ -1,0 +1,7 @@
+# Contributing
+
+Use Node 26.13.1. Install dependencies with `npm ci` and `npm ci --prefix examples/shipping`. Run `npm test` and `npm run test:demo` before submitting a change.
+
+For a behavior change, include a small fixture with an explicit requirement and a negative control. For a verification change, retain the source hash, original engine status and attribution in the evidence. Both operating-system gates exercise the actual local engines.
+
+For a bug report, include the command, versions, smallest reproducible project and the outcome you expected. Inspect reports for private source and test code before sharing excerpts. [Security reporting](SECURITY.md)

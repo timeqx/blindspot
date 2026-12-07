@@ -1,0 +1,310 @@
+{
+  "id": "20261207T094243905Z-4e8aa597",
+  "finding": "BS-001",
+  "status": "detected",
+  "message": "The new public-behavior assertion detected this target in both comparisons.",
+  "fingerprint": "ac8290f7ce05c16efe7a708556f0a5356ad6e01af196e5eb6e452f6d7947ba34",
+  "intent": {
+    "finding": "BS-001",
+    "id": "20261207T094243869Z-e72eea8c",
+    "requirement": "A subtotal of exactly 100 qualifies for free shipping."
+  },
+  "budgetSeconds": 300,
+  "patchHash": "211bf01d87694238a9aa2f7b19a7be80cfde4b95dcfd2a78f8898d337c7fe656",
+  "rounds": [
+    {
+      "oldOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "oldMutant": {
+        "id": "BS-001",
+        "engineId": "2",
+        "file": "src/shipping.ts",
+        "sourceHash": "8123effc9dc4aa01c6c0709ba5783e6c8e4aee924340196eb626b76b7cb7ee7d",
+        "original": "subtotal >= 100",
+        "replacement": "subtotal > 100",
+        "start": {
+          "line": 2,
+          "column": 10
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        },
+        "operator": "EqualityOperator",
+        "status": "Survived",
+        "fingerprint": "ac8290f7ce05c16efe7a708556f0a5356ad6e01af196e5eb6e452f6d7947ba34",
+        "killedBy": [],
+        "coveredBy": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "testsCompleted": 2
+      },
+      "candidateOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "expandedOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "expandedMutant": {
+        "id": "BS-003",
+        "engineId": "2",
+        "file": "src/shipping.ts",
+        "sourceHash": "8123effc9dc4aa01c6c0709ba5783e6c8e4aee924340196eb626b76b7cb7ee7d",
+        "original": "subtotal >= 100",
+        "replacement": "subtotal > 100",
+        "start": {
+          "line": 2,
+          "column": 10
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        },
+        "operator": "EqualityOperator",
+        "status": "Killed",
+        "fingerprint": "ac8290f7ce05c16efe7a708556f0a5356ad6e01af196e5eb6e452f6d7947ba34",
+        "reason": "expected false to be true // Object.is equality",
+        "killedBy": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "coveredBy": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          },
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "testsCompleted": 3
+      },
+      "replay": {
+        "pass": false,
+        "passed": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100",
+            "messages": [
+              "AssertionError: expected false to be true // Object.is equality\n    at /tmp/blindspot-edcHin/test/boundary.test.ts:5:41\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"
+            ]
+          }
+        ],
+        "errors": [],
+        "skipped": 0
+      }
+    },
+    {
+      "oldOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "oldMutant": {
+        "id": "BS-001",
+        "engineId": "2",
+        "file": "src/shipping.ts",
+        "sourceHash": "8123effc9dc4aa01c6c0709ba5783e6c8e4aee924340196eb626b76b7cb7ee7d",
+        "original": "subtotal >= 100",
+        "replacement": "subtotal > 100",
+        "start": {
+          "line": 2,
+          "column": 10
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        },
+        "operator": "EqualityOperator",
+        "status": "Survived",
+        "fingerprint": "ac8290f7ce05c16efe7a708556f0a5356ad6e01af196e5eb6e452f6d7947ba34",
+        "killedBy": [],
+        "coveredBy": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "testsCompleted": 2
+      },
+      "candidateOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "expandedOriginal": {
+        "pass": true,
+        "passed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [],
+        "errors": [],
+        "skipped": 0
+      },
+      "expandedMutant": {
+        "id": "BS-003",
+        "engineId": "2",
+        "file": "src/shipping.ts",
+        "sourceHash": "8123effc9dc4aa01c6c0709ba5783e6c8e4aee924340196eb626b76b7cb7ee7d",
+        "original": "subtotal >= 100",
+        "replacement": "subtotal > 100",
+        "start": {
+          "line": 2,
+          "column": 10
+        },
+        "end": {
+          "line": 2,
+          "column": 25
+        },
+        "operator": "EqualityOperator",
+        "status": "Killed",
+        "fingerprint": "ac8290f7ce05c16efe7a708556f0a5356ad6e01af196e5eb6e452f6d7947ba34",
+        "reason": "expected false to be true // Object.is equality",
+        "killedBy": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "coveredBy": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          },
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100"
+          }
+        ],
+        "testsCompleted": 3
+      },
+      "replay": {
+        "pass": false,
+        "passed": [
+          {
+            "file": "test/shipping.test.ts",
+            "name": "charges for shipping below the threshold"
+          },
+          {
+            "file": "test/shipping.test.ts",
+            "name": "ships for free above the threshold"
+          }
+        ],
+        "failed": [
+          {
+            "file": "test/boundary.test.ts",
+            "name": "includes a subtotal of exactly 100",
+            "messages": [
+              "AssertionError: expected false to be true // Object.is equality\n    at /tmp/blindspot-SbWnqh/test/boundary.test.ts:5:41\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:302:11\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:1903:26\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2326:20\n    at new Promise (<anonymous>)\n    at runWithCancel (file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2323:10)\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2305:20\n    at new Promise (<anonymous>)\n    at runWithTimeout (file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2272:10)\n    at file:///tmp/blindspot-gate.j8RQWsIS/project/examples/shipping/node_modules/@vitest/runner/dist/chunk-artifact.js:2956:64"
+            ]
+          }
+        ],
+        "errors": [],
+        "skipped": 0
+      }
+    }
+  ],
+  "target": "test/boundary.test.ts",
+  "elapsedMs": 9617
+}
