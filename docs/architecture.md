@@ -25,6 +25,7 @@ The immutable scan, append-only notes and per-attempt results preserve earlier d
 | `src/evidence.ts` | Report validation, source ranges, fingerprints, outcomes and metrics |
 | `src/candidate.ts` | Unified-diff restrictions and automatic assertion recognition |
 | `src/workflow.ts` | Scan, import, behavior notes, prompt export and repeated controls |
+| `src/draft.ts` | Request preview and confirmation, bounded OpenAI call, response validation and proposal storage |
 | `src/report.ts` | Run history, terminal summary, JSON and self-contained HTML |
 
 The run budget covers the whole operation. On cancellation Blindspot stops the active process group on Linux or the process tree on Windows, then cleans the scratch directories. The host checkout receives report artifacts under `.blindspot`. Repeated runs screen for visible instability. Human review supplies the requirement and resolves equivalent mutations.

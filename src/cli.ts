@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import path from 'node:path';
 import { parseArgs, stripVTControlCharacters } from 'node:util';
 import { check } from './evidence.js';
+import { draft } from './draft.js';
 import { clean, scratch, snapshot } from './project.js';
 import { loadRun } from './report.js';
 import { Budget, preflight } from './runner.js';
@@ -18,6 +19,7 @@ From the root of a trusted local npm package:
   blindspot analyze --from <stryker-report.json>
   blindspot note <BS-id> (--requirement "rule" | --unresolved | --equivalent "reason")
   blindspot prompt <BS-id> [--requirement "rule"]
+  blindspot draft <BS-id> [--send <preview-sha256>]
   blindspot verify <BS-id> --patch <candidate.patch> [--budget seconds]
 
 Review commands use the latest run. Select an earlier run with --run <run-id>.
@@ -27,7 +29,7 @@ async function main() {
   if (!command || ['help','--help','-h'].includes(command) || args.includes('--help')) { console.log(help); return; }
   const flags: Record<string, string[]> = {
     doctor: ['budget'], scan: ['budget'], analyze: ['from'], note: ['run','requirement','unresolved','equivalent'],
-    prompt: ['run','requirement'], verify: ['run','patch','budget']
+    prompt: ['run','requirement'], draft: ['run','send'], verify: ['run','patch','budget']
   };
   check(Object.hasOwn(flags, command), 'Unknown command. Use blindspot --help.');
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags[command]
@@ -63,6 +65,7 @@ async function main() {
   if (command === 'note') check([values.requirement, values.unresolved, values.equivalent].filter(Boolean).length === 1,
     'Choose one of --requirement, --unresolved or --equivalent with a reason.');
   const entry = note(dir, run, f, values.unresolved ? '' : arg('requirement'), arg('equivalent'));
+  if (command === 'draft') { await draft(root, dir, run, f, entry?.requirement || null, arg('send')); return; }
   if (command === 'prompt') console.log(stripVTControlCharacters(prompt(dir, run, f, entry)));
   else console.log(`Saved ${f.id} review in ${path.join(dir,'index.html')}`);
 }

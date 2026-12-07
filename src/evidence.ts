@@ -29,13 +29,13 @@ function offset(lines: string[], starts: number[], p: Position) {
 export function parseReport(input: unknown) {
   check(record(input) && input.schemaVersion === '1.0' && record(input.files), 'Expected a mutation report with schemaVersion 1.0 and a files object.');
   const sources: Record<string, string> = Object.create(null);
-  const testSources: Record<string, string> = Object.create(null);
+  const testSources: Record<string, string | undefined> = Object.create(null);
   const tests = new Map<string, TestRef>();
   if (input.testFiles !== undefined) {
     check(record(input.testFiles), 'Invalid testFiles in mutation report.');
     for (const [file, item] of Object.entries(input.testFiles)) {
       check(record(item) && Array.isArray(item.tests), 'Invalid reported test file.');
-      if (typeof item.source === 'string') testSources[file] = item.source;
+      testSources[file] = typeof item.source === 'string' ? item.source : undefined;
       for (const test of item.tests) {
         check(record(test) && typeof test.id === 'string' && typeof test.name === 'string' && !tests.has(test.id), 'Invalid or duplicate reported test identity.');
         tests.set(test.id, { file, name: test.name });

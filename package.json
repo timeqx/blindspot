@@ -1,6 +1,6 @@
 {
   "name": "blindspot",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "license": "MIT",
   "description": "Find behavior changes your tests miss and verify what a new test detects.",
   "type": "module",

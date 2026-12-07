@@ -25,8 +25,9 @@ export class Budget {
     const start = Date.now();
     const cmd = { executable: process.execPath, args, cwd, started: new Date(start).toISOString() };
     save(path.join(out, label + '.command.json'), cmd);
+    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'BLINDSPOT_OPENAI_API_KEY'));
     const child = spawn(process.execPath, args, { cwd, windowsHide: true, shell: false, detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'], env: { ...process.env, CI: '1', NO_COLOR: '1', NODE_ENV: 'test' } });
+      stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, CI: '1', NO_COLOR: '1', NODE_ENV: 'test' } });
     let tail = '';
     const append = (data: Buffer) => { tail = (tail + data.toString()).slice(-32768); };
     child.stdout.on('data', append); child.stderr.on('data', append);

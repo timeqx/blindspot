@@ -15,6 +15,8 @@ export type Round = { oldOriginal?: Suite; oldMutant?: Finding; candidateOrigina
 export type Attempt = { finding: string; id: string; status: string; message: string; target?: string; patchHash?: string;
   fingerprint?: string; budgetSeconds: number; rounds: Round[]; elapsedMs?: number; intent?: Note };
 export type Note = { finding: string; id: string; requirement?: string; equivalent?: string };
+export type Draft = { finding: string; id: string; model: string; requestHash: string; requirement: string | null;
+  explanation: string; assumptions: string[]; target?: string; patchHash?: string };
 export const unique = () => new Date().toISOString().replace(/[-:.]/g, '') + '-' + randomUUID().slice(0, 8);
 export function start(root: string, origin: Run['origin']) {
   const id = unique();
@@ -38,7 +40,8 @@ export function history(dir: string) {
   const names = readdirSync(dir).sort();
   const notes: Note[] = names.filter(n => n.startsWith('note-') && n.endsWith('.json')).map(n => json(path.join(dir, n)));
   const attempts: Attempt[] = names.filter(n => n.startsWith('verify-') && existsSync(path.join(dir, n, 'result.json'))).map(n => json(path.join(dir, n, 'result.json')));
-  return { notes, attempts };
+  const drafts: Draft[] = names.filter(n => n.startsWith('draft-') && existsSync(path.join(dir, n, 'proposal.json'))).map(n => json(path.join(dir, n, 'proposal.json')));
+  return { notes, attempts, drafts };
 }
 export function atom(file: string, content: string) {
   const tmp = file + '.' + randomUUID() + '.tmp';
@@ -72,13 +75,13 @@ export function render(dir: string, run: Run) {
   for (;;) {
     renderSnapshot(dir, run, events);
     const latest = history(dir);
-    if (latest.notes.length === events.notes.length && latest.attempts.length === events.attempts.length) return;
+    if (latest.notes.length === events.notes.length && latest.attempts.length === events.attempts.length && latest.drafts.length === events.drafts.length) return;
     events = latest;
   }
 }
-function renderSnapshot(dir: string, run: Run, { notes, attempts }: ReturnType<typeof history>) {
+function renderSnapshot(dir: string, run: Run, { notes, attempts, drafts }: ReturnType<typeof history>) {
   const { counts, score } = metrics(run.findings);
-  const report = { ...run, notes, attempts, metrics: { ...metrics(run.findings), lineCoverage: null,
+  const report = { ...run, notes, attempts, drafts, metrics: { ...metrics(run.findings), lineCoverage: null,
     verifiedTargets: new Set(attempts.filter(a => a.status === 'detected').map(a => a.fingerprint)).size },
     exclusions: run.origin === 'scan' ? exclusions : null };
   atom(path.join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
@@ -93,6 +96,10 @@ function renderSnapshot(dir: string, run: Run, { notes, attempts }: ReturnType<t
     ${note?.equivalent ? `<p>Reviewer suspects equivalence · ${escape(note.equivalent)}</p>` : ''}
     ${f.reason ? `<pre class="diag">${escape(f.reason)}</pre>` : ''}
     <small>Engine ID ${escape(f.engineId)} · source SHA-256 ${f.sourceHash}</small>
+    ${drafts.filter(d => d.finding === f.id).map(d => `<section><h3>AI draft</h3><p>${escape(d.explanation)}</p>
+    <p>Behavior note at drafting · ${escape(d.requirement ?? 'Unresolved')}</p>
+    ${d.assumptions.length ? '<p>Assumptions</p><ul>' + d.assumptions.map(a => '<li>' + escape(a) + '</li>').join('') + '</ul>' : ''}
+    <p><a href="draft-${escape(d.id)}/request.json">Request sent</a>${d.target ? ' · <a href="draft-' + escape(d.id) + '/candidate.patch">Review proposed test</a>' : ''}</p></section>`).join('')}
     ${attempts.filter(a => a.finding === f.id).map(a => `<section><h3>Candidate · ${escape(a.status)}</h3><p>${escape(a.message)}</p>
     <p>Behavior note at verification · ${escape(a.intent?.requirement ?? 'Unresolved')}</p>
     <p><a href="verify-${escape(a.id)}/result.json">Comparison evidence</a> · <a href="verify-${escape(a.id)}/candidate.patch">Candidate patch</a></p>

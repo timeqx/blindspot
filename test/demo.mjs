@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { execFile, spawn } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { promisify } from 'node:util';
 import { setTimeout as delay } from 'node:timers/promises';
 import { cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
@@ -49,7 +50,15 @@ test('shipping CLI and execution controls', { timeout: 240_000 }, async t => {
   await t.test('requirement, repeated four-cell comparison and file integrity', async () => {
     const prompt = await runCli(['prompt',finding.id,'--requirement','Exactly 100 qualifies.']);
     assert.match(prompt,/Exactly 100 qualifies/); assert.match(prompt,/charges for shipping/);
-    const result = await checkPatch('boundary.patch','detected');
+    const mock = new URL('./fixtures/draft-provider.mjs', import.meta.url).href;
+    const draftArgs = ['--import', mock, cli, 'draft', finding.id, '--run', id];
+    const { stdout: preview } = await exec(process.execPath, draftArgs, { cwd: root });
+    const digest = createHash('sha256').update(preview).digest('hex');
+    await exec(process.execPath, [...draftArgs, '--send', digest], { cwd: root,
+      env: { ...process.env, BLINDSPOT_OPENAI_API_KEY: 'fixture-key', FIXTURE_PREVIEW_HASH: digest, FIXTURE_DRAFT_MODE: 'candidate' } });
+    const draft = report(id).drafts[0];
+    const result = await checkPatch(location('.blindspot', id, 'draft-' + draft.id, 'candidate.patch'), 'detected');
+    assert.equal(result.patchHash, draft.patchHash);
     assert.equal(result.rounds.length,2);
     for (const r of result.rounds) {
       assert.equal(r.oldMutant.status,'Survived'); assert.equal(r.oldOriginal.passed.length,2);

@@ -91,19 +91,24 @@ export function note(dir: string, run: Run, f: Finding, rule?: string, equivalen
   render(dir, run);
   return entry;
 }
-export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
+export function reviewContext(dir: string, run: Run, f: Finding) {
   const data = raw(dir, run);
   const lines = data.sources[f.file].split(/\r?\n/);
   const first = Math.max(0, f.start.line - 7);
   const context = [...lines.slice(0, first).filter(l => /^\s*import\b/.test(l)).slice(0, 8),
     ...lines.slice(first, f.end.line + 6)].join('\n').slice(0, 5000);
   const files = [...new Set([...f.coveredBy, ...f.killedBy].map(t => t.file))];
+  return { source: context, recordedTestFiles: Object.keys(data.testSources),
+    tests: files.slice(0,3).map(file => ({ file, source: data.testSources[file]?.slice(0,3000) })) };
+}
+export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
+  const context = reviewContext(dir, run, f);
   return [`Review ${f.id} (${f.file}:${f.start.line}). ${question(f)}`,
     `Engine outcome: ${f.status}. Original: ${f.original}. Replacement: ${f.replacement ?? '(unavailable)'}.`,
     `Expected behavior (user-supplied): ${entry?.requirement || 'Unresolved. Ask for the intended rule before writing an assertion.'}`,
-    'Recorded source excerpt:\n' + context,
-    ...files.slice(0,3).map(file => `Recorded tests in ${file}:\n${data.testSources[file]?.slice(0,3000) ?? '(source unavailable)'}`),
-    ...(!files.length ? ['The report supplies no test attribution for this finding.'] : []),
+    'Recorded source excerpt:\n' + context.source,
+    ...context.tests.map(t => `Recorded tests in ${t.file}:\n${t.source ?? '(source unavailable)'}`),
+    ...(!context.tests.length ? ['The report supplies no test attribution for this finding.'] : []),
     'State your assumptions. Propose one unified diff adding a standalone .test.ts file. Assert public behavior. Preserve the old suite, production code and configuration. Blindspot will execute the comparison.'].join('\n\n');
 }
 function match(report: ReturnType<typeof parseReport>, f: Finding) {

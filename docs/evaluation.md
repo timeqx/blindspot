@@ -23,9 +23,15 @@ Run `npm ci` and `npm ci --prefix examples/shipping` from the repository root. R
 
 The fast tests also exercise incomplete attribution, another test receiving the kill, raw error/timeout statuses, missing replacement data, malformed locations, restricted patch paths and escaped HTML. These cases use controlled report inputs. The execution fixture uses real Vitest and Stryker subprocesses.
 
-The final Windows and Ubuntu runs each passed all six fast tests and the full execution suite. An offline installation of the npm tarball imported the recorded report in a fresh consumer project. Headless Chrome opened the saved HTML from disk and rendered the boundary finding, the attributed test and both comparison rounds. The raw report and candidate patch matched their recorded SHA-256 hashes, and all four links in the HTML resolved locally.
+The v0.1 Windows and Ubuntu runs each passed all six fast tests and the full execution suite. An offline installation of the npm tarball imported the recorded report in a fresh consumer project. Headless Chrome opened the saved HTML from disk and rendered the boundary finding, the attributed test and both comparison rounds. The raw report and candidate patch matched their recorded SHA-256 hashes, and all four links in the HTML resolved locally.
 
 During development, the Windows process sandbox blocked Stryker's worker cleanup. The full Windows gate ran with permission to terminate its own worker tree. The Vitest preflight also exposed a Windows short-path versus long-path mismatch, resolved by comparing canonical roots.
+
+## v0.2 draft workflow
+
+The Windows and Ubuntu suites exercised the CLI with a simulated OpenAI response. The simulated provider checked the transmitted body against the preview hash. Drafting left the execution metrics unchanged. The shipping fixture passed the resulting patch to the real verifier, which reproduced the failure in both rounds and recorded the same patch hash. Refusals, incomplete responses, malformed proposals, and changes after preview produced errors. The packaged CLI also generated an offline preview from the recorded report in a separate npm project.
+
+The simulation covers the request contract and local workflow. Live model availability, generated test quality and billing have yet to be evaluated.
 
 ## External validation
 
