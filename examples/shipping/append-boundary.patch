@@ -1,0 +1,10 @@
+--- a/test/shipping.test.ts
++++ b/test/shipping.test.ts
+@@ -8,3 +8,7 @@
+ it('ships for free above the threshold', () => {
+   expect(qualifiesForFreeShipping(120)).toBe(true);
+ });
++
++it('includes exactly 100 (the threshold)', () => {
++  expect(qualifiesForFreeShipping(100)).toBe(true);
++});

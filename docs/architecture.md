@@ -6,11 +6,11 @@ The raw report supplies the source, coordinates, operator, replacement, engine s
 
 ## Comparison
 
-1. Compare the current checkout and dependency identity with the scan. Parse a unified diff adding one regular test file. Existing files and source/configuration edits are rejected.
+1. Compare the current checkout and dependency identity with the scan. Parse a unified diff adding or extending one test file, with optional JSON test fixtures. Match each hunk against the frozen file at its declared coordinates and preserve all original test lines.
 2. Build an old-suite copy. Run its original tests, then rerun Stryker on the target's line range. Require the unique target to survive after executing tests.
-3. Build a separate expanded copy. Run the candidate alone and run the expanded original suite. Check the executed file and test-name multiset against the old suite plus the candidate.
+3. Build a separate expanded copy. Run the standalone candidate or isolate a recognized appended test by its exact name. For other edits, collect the entire patched test file and label that selection in the evidence. Run the expanded original suite and require all old test identities plus the newly observed ones.
 4. Rerun Stryker on the same range. Record the matching mutation even if it timed out, failed or was killed by a different test.
-5. For automatic credit, require an attributed candidate kill, a narrowly recognized public call and a matching equality diagnostic. Apply the recorded replacement only in the expanded **scratch copy** and run Vitest again. The failure stack must point to the candidate assertion, and the old tests must still pass.
+5. For automatic credit, require a single-file test proposal, an attributed candidate kill, a narrowly recognized public call and a matching equality diagnostic. Apply the recorded replacement only in the expanded **scratch copy** and run Vitest again. The failure stack must point to the candidate assertion in the resulting file, and the old tests must still pass.
 6. Repeat the controls in new copies and compare the outcomes and attribution. Recheck the checkout before reporting the result. Preserve inconclusive evidence and the individual cells that actually ran.
 
 The immutable scan, append-only notes and per-attempt results preserve earlier decisions. HTML and JSON are derived from those records. Imported Stryker reports can be reviewed on their own. Verification requires baseline and provenance from a local scan.
@@ -21,6 +21,8 @@ The immutable scan, append-only notes and per-attempt results preserve earlier d
 | --- | --- |
 | `src/cli.ts` | Command arguments, run selection and exit status |
 | `src/project.ts` | Supported package, copy exclusions, snapshots and disposable workspaces |
+| `src/changes.ts` | Git merge-base resolution, rename-aware comparison with frozen source and inclusive mutation ranges |
+| `action.yml`, `src/action.ts` | Run the same scan in CI, summarize its state and stage that run's reports for upload |
 | `src/runner.ts` | Subprocess deadlines and cleanup, preflight, Vitest and Stryker evidence |
 | `src/evidence.ts` | Report validation, source ranges, fingerprints, outcomes and metrics |
 | `src/candidate.ts` | Unified-diff restrictions and automatic assertion recognition |

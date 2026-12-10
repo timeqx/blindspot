@@ -2,7 +2,7 @@
 
 **Working tagline:** Test the tests.  
 **Prepared:** 7 December 2026  
-**Status:** Proposed plan. No Blindspot implementation, package, benchmark result, or compatibility claim is implied. CLI examples below describe a proposed interface.
+**Implementation update:** The v0.5.0 checkout includes the TypeScript CLI, candidate verification, local reports, optional AI drafting, changed-line scanning, advisory GitHub Action and assistant skill. The plan below preserves the original proposal. For current commands and measured outcomes, see the [README](README.md) and [evaluation](docs/evaluation.md).
 
 ## 1. Recommendation
 

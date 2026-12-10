@@ -6,7 +6,7 @@ The saved Ubuntu scan took 2.49 seconds. The repeated verification, including or
 
 ## Reproduce
 
-Run `npm ci` and `npm ci --prefix examples/shipping` from the repository root. Run `npm test` for parsing and reporting controls, then `npm run test:demo` for the engine-backed gates. The latter uses a temporary copy of the example and checks its source integrity. To retain a new set of commands, raw reports and diagnostics on disk, follow the manual quickstart. [Quickstart](../README.md#run-the-example)
+Run `npm ci` and `npm ci --prefix examples/shipping` from the repository root. Run `npm test` for parsing and reporting controls and `npm run test:demo` for the engine-backed gates. Run `npm run test:package` to check the recorded evidence hashes, offline links and installation of the npm archive in a fresh consumer. To retain new raw reports and diagnostics, follow the manual quickstart. [Quickstart](../README.md#run-the-example)
 
 | Case | Observed result |
 | --- | --- |
@@ -33,6 +33,34 @@ The Windows and Ubuntu suites exercised the CLI with a simulated OpenAI response
 
 The simulation covers the request contract and local workflow. Live model availability, generated test quality and billing have yet to be evaluated.
 
-## External validation
+## v0.3 changed-line scans
 
-This evidence covers the included fixtures on one host. macOS, independent repository trials and novice-user feedback remain unmeasured. The proposed pilot uses three trusted compatible projects and about five developers. Compare the same underlying mutations in counterbalanced review tasks, and record setup failures, time to explain a finding, rule decisions and interpretation errors. Claims about adoption or comparative usability require those trials.
+On Windows and Ubuntu, the shipping fixture changed two separated comparisons in one source file. The saved Stryker configuration contained two single-line ranges. The engine produced findings on both lines and skipped the unchanged calculation between them. The old suite missed the shipping threshold mutation, and the existing verifier attributed its detection to the new boundary test in both rounds.
+
+Disposable Git repositories covered a diverged base branch, staged and unstaged edits, untracked and ignored files, renames, deletions, CRLFs and nested package paths. The packaged Windows CLI also distinguished two empty outcomes. A clean scope skipped execution. A comment-only edit ran the baseline and produced zero mutations with an unavailable score. A Windows Git line-ending warning during this check exposed a diff exit-code handling issue, now covered by a regression test.
+
+## v0.4 advisory CI
+
+The action acceptance fixture ran on Windows and Ubuntu using temporary runner output and summary files. Its test called a changed threshold function without checking the return value. The scan scored 0%, succeeded and staged the offline reports, raw engine result and both baseline results. On the next run a clean diff skipped execution. A throwing Vitest configuration then failed the step and produced a fresh report with an escaped diagnostic. Each run staged only its own evidence.
+
+On Windows, a separate consumer installed the npm tarball and ran the composite action's Bash scan step. The shipping example produced an 80% score, and the staged artifact contained all five report files. A clean source checkout of the action also built itself and handled an empty diff. The acceptance workflow passed actionlint. GitHub-hosted summary rendering and artifact delivery await a hosted workflow run.
+
+## v0.5 candidate patches and assistant review
+
+On Windows and Ubuntu, a patch appended a boundary test to the existing shipping test file. In each round Vitest selected exactly one test by its full name, including the literal parentheses. All three tests passed on the original. Replaying the mutation located the failed assertion on the appended line. A second patch changed an existing JSON fixture and used that data in the appended test. The engine named the killing test in both rounds, and Blindspot recorded `needs-review`. Both checkout files retained their original content and the scan score stayed at 80%.
+
+The skill passed the skill format validator. The package checks on Windows and Ubuntu verified the recorded engine and patch hashes and all four evidence links. Fresh consumers on both platforms installed the npm tarball offline, found the bundled skill, imported the recorded engine report, deferred a finding and exported its prompt with a supplied rule. Headless Chrome on Windows opened the updated HTML directly from disk and rendered the covering and killing tests, the grouped threshold mutations and both comparison rounds.
+
+## Independent module trials
+
+On Windows x64, Blindspot scanned pinned modules from three public repositories with the upstream source and test bodies. Each trial used the shipping fixture's locked npm toolchain in a temporary single package. Run `node test/upstream.mjs` after the two development installs and build to repeat the networked trials. [Trial sources, revisions and setup](../test/upstream.mjs)
+
+| Module and test selection | Baseline passed | Killed | Survived | Uncovered | Timed out | Native score |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| pathe Windows path normalization, utility suite | 44 | 6 | 20 | 12 | 0 | 15.8% |
+| tailwind-merge class joining, join suite | 5 | 29 | 3 | 0 | 9 | 92.7% |
+| date-fns quarter conversion, conversion suite | 4 | 2 | 0 | 0 | 0 | 100% |
+
+Both baselines matched in each trial. For tailwind-merge, the harness re-exported the selected function through the entry point its tests import. For date-fns, a Vitest include selected the upstream `test.ts` filename. The tailwind-merge score includes nine timeouts. These results apply to the named modules and tests. [pathe](https://github.com/unjs/pathe/tree/bc7477a01f0bd60ada017add8142c9f9d69ccdc5) · [tailwind-merge](https://github.com/dcastil/tailwind-merge/tree/74c854dd4183a8a112630ad9642ca62b72d43e7f/packages/tailwind-merge) · [date-fns](https://github.com/date-fns/date-fns/tree/a9739fb3e5384a810e90d7376446f6d84ecc5029/pkgs/core)
+
+Whole-project onboarding, macOS and novice-user feedback remain unmeasured. The proposed pilot uses three compatible projects and about five developers. Compare the same mutations in counterbalanced review tasks, recording setup failures, time to explain a finding, rule decisions and interpretation errors.

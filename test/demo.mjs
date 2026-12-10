@@ -20,7 +20,7 @@ function patch(name, lines) {
 test('shipping CLI and execution controls', { timeout: 240_000 }, async t => {
   const root = mkdtempSync(path.join(tmpdir(), 'blindspot-demo-'));
   t.after(() => rmSync(root, { recursive: true, force: true, maxRetries: 3 }));
-  for (const f of ['package.json','package-lock.json','src','test','boundary.patch','wrong.patch','ineffective.patch'])
+  for (const f of ['package.json','package-lock.json','src','test','boundary.patch','wrong.patch','ineffective.patch','append-boundary.patch'])
     cpSync(path.join(sample,f), path.join(root,f), { recursive: true });
   symlinkSync(path.join(sample,'node_modules'), path.join(root,'node_modules'), 'junction');
   const location = (...parts) => path.join(root, ...parts);
@@ -34,6 +34,9 @@ test('shipping CLI and execution controls', { timeout: 240_000 }, async t => {
   const newest = () => readdirSync(location('.blindspot')).sort().at(-1);
   const report = id => json(location('.blindspot',id,'report.json'));
   const ship = location('src','shipping.ts'), original = read(ship);
+  const fixtureFile = location('test','fixtures','subtotals.json');
+  mkdirSync(path.dirname(fixtureFile), { recursive: true });
+  writeFileSync(fixtureFile, '[120]\n');
   await runCli(['doctor']);
   await runCli(['scan','src/shipping.ts']);
   const id = newest(), initial = report(id);
@@ -72,6 +75,30 @@ test('shipping CLI and execution controls', { timeout: 240_000 }, async t => {
   await t.test('wrong expectation and passing ineffective check', async () => {
     await checkPatch('wrong.patch','conflict'); await checkPatch('ineffective.patch','ineffective');
   });
+  await t.test('an appended check receives attribution and shared fixture edits retain review evidence', async () => {
+    const saved = read(location('test','shipping.test.ts'));
+    const appended = read(location('append-boundary.patch')).replace(/\r\n/g, '\n');
+    const result = await checkPatch('append-boundary.patch', 'detected');
+    for (const round of result.rounds) {
+      assert.equal(round.candidateOriginal.passed.length, 1);
+      assert.equal(round.expandedOriginal.passed.length, 3);
+      assert.equal(round.replay.failed[0].name, 'includes exactly 100 (the threshold)');
+    }
+    const fixturePatch = ['--- a/test/fixtures/subtotals.json','+++ b/test/fixtures/subtotals.json',
+      '@@ -1 +1 @@','-[120]','+[100]',''].join('\n');
+    const dataDriven = appended.replace('@@ -8,3 +8,7 @@', '@@ -8,3 +8,8 @@')
+      .replace("+it('includes", "+import subtotals from './fixtures/subtotals.json';\n+it('includes")
+      .replace('+  expect(qualifiesForFreeShipping(100))', '+  expect(qualifiesForFreeShipping(subtotals[0]))');
+    writeFileSync(location('fixture.patch'), dataDriven.trimEnd() + '\n' + fixturePatch);
+    const review = await checkPatch('fixture.patch', 'needs-review');
+    assert.deepEqual(review.files, ['test/shipping.test.ts','test/fixtures/subtotals.json']);
+    assert.equal(review.rounds[1].candidateScope, 'patched-file');
+    assert.equal(review.rounds[1].candidateOriginal.passed.length, 3);
+    assert.equal(review.rounds[1].expandedMutant.killedBy[0].name, 'includes exactly 100 (the threshold)');
+    assert.equal(read(location('test','shipping.test.ts')), saved);
+    assert.equal(read(fixtureFile), '[120]\n');
+    assert.equal(report(id).metrics.verifiedTargets, 1);
+  });
   await t.test('collection failure and opaque candidate attribution', async () => {
     writeFileSync(location('setup.patch'),patch('setup',["throw new Error('setup broke')"]));
     await checkPatch('setup.patch','inconclusive');
@@ -104,7 +131,45 @@ test('shipping CLI and execution controls', { timeout: 240_000 }, async t => {
     assert.equal(fee.status,'Survived');
     await runCli(['note',fee.id,'--equivalent','Both fee branches return zero.']);
     assert.equal(report(newest()).notes.at(-1).equivalent,'Both fee branches return zero.');
+    await runCli(['note',fee.id,'--defer','Await the shipping policy review.']);
+    assert.match(read(location('.blindspot',newest(),'index.html')), /Review deferred · Await the shipping policy review/);
     assert.deepEqual(corpus.metrics,report(newest()).metrics);
+  });
+  await t.test('changed-line scan limits the real engine to two hunks and preserves target verification', async () => {
+    const git = (...args) => exec('git',['-c','user.name=Fixture','-c','user.email=fixture@example.invalid',
+      '-c','commit.gpgSign=false','-c','core.hooksPath=.no-hooks',...args],{cwd:root});
+    await git('init','-b','main');
+    writeFileSync(location('.gitignore'), 'node_modules/\n.blindspot/\n');
+    const middle = '\nexport function untouched(value: number) {\n  return value * 3;\n}\n';
+    const tail = '\nexport function anotherLimit(value: number) {\n  return value > 20;\n}\n';
+    writeFileSync(ship,original.replace('>= 100','> 100') + middle + tail);
+    await git('add','.'); await git('commit','-m','fixture baseline');
+    await runCli(['scan','--since','HEAD']);
+    const empty = report(newest());
+    assert.equal(empty.state,'no-changes'); assert.deepEqual(empty.scope,[]);
+    assert.equal(empty.baseline,undefined); assert.equal(empty.raw,undefined); assert.equal(empty.metrics.score,null);
+    await runCli(['scan','--since','missing-ref'],2);
+    assert.equal(report(newest()).state,'incomplete');
+    try {
+      const changed = original + middle + tail.replace('> 20','>= 20');
+      writeFileSync(ship,changed);
+      await runCli(['scan','src','--since','HEAD']);
+      const changedId = newest(), reviewed = report(changedId);
+      assert.equal(reviewed.state,'complete'); assert.deepEqual(reviewed.scope,['src/shipping.ts']);
+      const lines = changed.split('\n').map((s,i) => s.includes('>=') ? i+1 : 0).filter(Boolean);
+      assert.deepEqual(reviewed.changes.ranges,lines.map(n=>({file:'src/shipping.ts',start:n,end:n})));
+      assert.deepEqual(json(location('.blindspot',changedId,'scan.config.json')).mutate,lines.map(n=>'src/shipping.ts:'+n+'-'+n));
+      assert.ok(lines.every(n=>reviewed.findings.some(f=>f.start.line===n)));
+      assert.ok(reviewed.findings.every(f=>lines.includes(f.start.line) && f.start.line===f.end.line));
+      const target = reviewed.findings.find(f=>f.status==='Survived' && f.replacement==='subtotal > 100');
+      assert.equal(target.fingerprint.length,64);
+      await runCli(['verify',target.id,'--patch','boundary.patch','--run',changedId]);
+      const verified = report(changedId);
+      assert.equal(verified.attempts.at(-1).fingerprint,target.fingerprint);
+      assert.equal(verified.attempts.at(-1).status,'detected');
+      assert.equal(read(ship),changed);
+      assert.match(read(location('.blindspot',changedId,'index.html')),/Changed lines since HEAD/);
+    } finally { writeFileSync(ship,original); }
   });
   await t.test('empty, unstable and interrupted baselines remain incomplete', async () => {
     const config = location('vitest.config.ts');

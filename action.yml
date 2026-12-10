@@ -1,0 +1,52 @@
+name: Blindspot mutation scan
+description: Review the behavior changes a Vitest suite misses and download the scan evidence.
+inputs:
+  working-directory:
+    description: Single npm package inside the checkout with its test tools installed.
+    default: '.'
+  scope:
+    description: Production TypeScript file or directory relative to the package.
+    default: '.'
+  since:
+    description: Optional local Git ref for a changed-line scan. Omit to scan the full scope.
+  budget:
+    description: Total scan budget in whole seconds.
+    default: '300'
+outputs:
+  state:
+    description: Recorded scan state (complete, no-changes, incomplete or stale).
+    value: ${{ steps.scan.outputs.state }}
+  run-id:
+    description: ID of the scan that produced this report.
+    value: ${{ steps.scan.outputs.run-id }}
+  artifact-url:
+    description: Download link for the uploaded report.
+    value: ${{ steps.upload.outputs.artifact-url }}
+runs:
+  using: composite
+  steps:
+    - name: Run Blindspot
+      id: scan
+      shell: bash
+      env:
+        BLINDSPOT_PACKAGE: ${{ inputs.working-directory }}
+        BLINDSPOT_SCOPE: ${{ inputs.scope }}
+        BLINDSPOT_SINCE: ${{ inputs.since }}
+        BLINDSPOT_BUDGET: ${{ inputs.budget }}
+      run: |
+        if [[ ! -f "$GITHUB_ACTION_PATH/dist/action.js" ]]; then
+          if ! npm ci --prefix "$GITHUB_ACTION_PATH" --include=dev --no-audit --no-fund; then
+            echo '## Blindspot execution error' >> "$GITHUB_STEP_SUMMARY"
+            echo 'Could not build the action. See the npm output in the step log.' >> "$GITHUB_STEP_SUMMARY"
+            exit 1
+          fi
+        fi
+        node "$GITHUB_ACTION_PATH/dist/action.js"
+    - name: Upload scan evidence
+      id: upload
+      if: ${{ !cancelled() && steps.scan.outputs.run-id != '' }}
+      uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+      with:
+        name: blindspot-${{ steps.scan.outputs.run-id }}
+        path: ${{ runner.temp }}/blindspot-${{ steps.scan.outputs.run-id }}
+        if-no-files-found: error

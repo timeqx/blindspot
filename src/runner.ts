@@ -5,11 +5,23 @@ import { check, parseReport, type TestRef } from './evidence.js';
 import { json, save, slash } from './project.js';
 
 export class Interrupted extends Error {}
+const privateEnv = new Set(['BLINDSPOT_OPENAI_API_KEY', 'GITHUB_ENV', 'GITHUB_OUTPUT', 'GITHUB_PATH', 'GITHUB_STATE',
+  'GITHUB_STEP_SUMMARY', 'GITHUB_TOKEN', 'GH_TOKEN', 'ACTIONS_RUNTIME_TOKEN', 'ACTIONS_ID_TOKEN_REQUEST_TOKEN']);
+export function projectEnv() {
+  return Object.fromEntries(Object.entries(process.env).filter(([name]) => !privateEnv.has(name.toUpperCase())));
+}
+export function budgetSeconds(value?: string) {
+  const seconds = Number(value ?? 300);
+  check(Number.isSafeInteger(seconds) && seconds >= 1 && seconds <= 86400, 'Budget must be 1–86400 whole seconds.');
+  return seconds;
+}
 export class Budget {
   readonly deadline: number;
   reason = '';
   private stopChild?: () => void;
-  private cancel = () => { this.reason = 'Interrupted by signal'; this.stopChild?.(); };
+  private controller = new AbortController();
+  get signal() { return this.controller.signal; }
+  private cancel = () => { this.reason = 'Interrupted by signal'; this.controller.abort(); this.stopChild?.(); };
   constructor(readonly seconds: number) {
     this.deadline = Date.now() + seconds * 1000;
     process.on('SIGINT', this.cancel);
@@ -25,9 +37,8 @@ export class Budget {
     const start = Date.now();
     const cmd = { executable: process.execPath, args, cwd, started: new Date(start).toISOString() };
     save(path.join(out, label + '.command.json'), cmd);
-    const env = Object.fromEntries(Object.entries(process.env).filter(([name]) => name.toUpperCase() !== 'BLINDSPOT_OPENAI_API_KEY'));
     const child = spawn(process.execPath, args, { cwd, windowsHide: true, shell: false, detached: process.platform !== 'win32',
-      stdio: ['ignore', 'pipe', 'pipe'], env: { ...env, CI: '1', NO_COLOR: '1', NODE_ENV: 'test' } });
+      stdio: ['ignore', 'pipe', 'pipe'], env: { ...projectEnv(), CI: '1', NO_COLOR: '1', NODE_ENV: 'test' } });
     let tail = '';
     const append = (data: Buffer) => { tail = (tail + data.toString()).slice(-32768); };
     child.stdout.on('data', append); child.stderr.on('data', append);
@@ -72,9 +83,10 @@ export async function preflight(work: string, out: string, budget: Budget) {
   check(result.code === 0, 'Vitest configuration check failed. ' + result.tail.slice(-1500));
 }
 export type Suite = { pass: boolean; passed: TestRef[]; failed: (TestRef & { messages: string[] })[]; errors: string[]; skipped: number };
-export async function suite(work: string, out: string, budget: Budget, label: string, filter?: string): Promise<Suite> {
+export async function suite(work: string, out: string, budget: Budget, label: string, filter?: string, name?: string): Promise<Suite> {
   const dest = path.join(out, label + '.vitest.json');
   const { code, tail } = await budget.run(work, [vitest, 'run', ...(filter ? [filter] : []),
+    ...(name ? ['--testNamePattern', '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'] : []),
     '--maxWorkers=1', '--no-file-parallelism', '--reporter=json', '--outputFile=' + dest], out, label);
   check(existsSync(dest), 'Vitest produced no structured result. ' + tail.slice(-900));
   const report = json(dest);

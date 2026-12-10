@@ -2,19 +2,21 @@ import { randomUUID } from 'node:crypto';
 import { existsSync, lstatSync, mkdirSync, readdirSync, renameSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
-import { check, interpretations, metrics, question, type Finding } from './evidence.js';
+import { boundaryExample, check, interpretations, metrics, question, type Finding, type TestRef } from './evidence.js';
 import { exclusions, json, outputRoot, type Snapshot } from './project.js';
 import type { Suite } from './runner.js';
+import type { ChangeScope } from './changes.js';
 
 export type Run = {
-  schemaVersion: 1; id: string; created: string; origin: 'scan' | 'import'; state: 'incomplete' | 'complete' | 'imported' | 'stale';
+  schemaVersion: 1; id: string; created: string; origin: 'scan' | 'import'; state: 'incomplete' | 'complete' | 'imported' | 'stale' | 'no-changes';
+  changes?: ChangeScope;
   diagnostics: string[]; scope: string[]; budgetSeconds?: number; snapshot?: Snapshot; baseline?: Suite; baselineRepeat?: Suite;
   findings: Finding[]; raw?: { file: string; sha256: string }; elapsedMs?: number;
 };
-export type Round = { oldOriginal?: Suite; oldMutant?: Finding; candidateOriginal?: Suite; expandedOriginal?: Suite; expandedMutant?: Finding; replay?: Suite };
-export type Attempt = { finding: string; id: string; status: string; message: string; target?: string; patchHash?: string;
+export type Round = { oldOriginal?: Suite; oldMutant?: Finding; candidateOriginal?: Suite; candidateScope?: 'patched-file' | 'candidate'; expandedOriginal?: Suite; expandedMutant?: Finding; replay?: Suite };
+export type Attempt = { finding: string; id: string; status: string; message: string; target?: string; files?: string[]; patchHash?: string;
   fingerprint?: string; budgetSeconds: number; rounds: Round[]; elapsedMs?: number; intent?: Note };
-export type Note = { finding: string; id: string; requirement?: string; equivalent?: string };
+export type Note = { finding: string; id: string; requirement?: string; equivalent?: string; deferred?: string };
 export type Draft = { finding: string; id: string; model: string; requestHash: string; requirement: string | null;
   explanation: string; assumptions: string[]; target?: string; patchHash?: string };
 export const unique = () => new Date().toISOString().replace(/[-:.]/g, '') + '-' + randomUUID().slice(0, 8);
@@ -47,12 +49,17 @@ export function atom(file: string, content: string) {
   const tmp = file + '.' + randomUUID() + '.tmp';
   writeFileSync(tmp, content, { flag: 'wx' }); renameSync(tmp, file);
 }
-const escape = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!);
+export const escape = (s: unknown) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' })[c]!);
 const val = (s: unknown) => escape(s ?? 'Unavailable');
 const pct = (score: number | null) => score === null ? 'Unavailable' : score.toFixed(1).replace(/\.0$/, '') + '%';
+function changeSummary(changes: ChangeScope) {
+  return [`Changed lines since ${changes.since} · merge base ${changes.mergeBase.slice(0,12)} · scope ${changes.path}`,
+    ...changes.ranges.map(r => `${r.file}:${r.start}${r.start === r.end ? '' : '-' + r.end}`)].join('\n');
+}
 export function terminal(run: Run) {
   const { counts: c, score } = metrics(run.findings);
   return stripVTControlCharacters([`blindspot.  ${run.origin} / ${run.state}`,
+    ...(run.changes ? [changeSummary(run.changes)] : []),
     `Baseline: ${run.baseline ? run.baseline.passed.length + ' passed, ' + run.baseline.failed.length + ' failed' : 'unavailable'}   Line coverage: not measured`,
     `${c.Survived} survived   ${c.NoCoverage} uncovered   ${c.Killed} killed   ${c.Timeout} timed out   Stryker score: ${pct(score)}`,
     ...run.diagnostics, ...run.findings.map(f => `${f.id}  ${f.status}  ${f.file}:${f.start.line}  ${question(f)}`)].join('\n'));
@@ -66,7 +73,7 @@ function matrix(r: Round) {
   return `<table><thead><tr><th>Program</th><th>Old suite</th><th>Expanded suite</th></tr></thead>
     <tbody><tr><th>Original</th><td>${cell(r.oldOriginal)}</td><td>${cell(r.expandedOriginal)}</td></tr>
     <tr><th>Target mutation</th><td>${escape(r.oldMutant?.status ?? 'Unobserved')}</td><td>${escape(r.expandedMutant?.status ?? 'Unobserved')}</td></tr></tbody></table>
-    <p>Candidate alone on original · ${cell(r.candidateOriginal)}</p>
+    <p>${r.candidateScope === 'patched-file' ? 'Patched test file' : 'Candidate alone'} on original · ${cell(r.candidateOriginal)}</p>
     ${r.expandedMutant?.killedBy.map(k => `<p>${escape(k.file)} · ${escape(k.name)}</p>`).join('') ?? ''}
     ${r.expandedMutant?.reason ? `<pre class="diag">${escape(r.expandedMutant.reason)}</pre>` : ''}`;
 }
@@ -86,14 +93,20 @@ function renderSnapshot(dir: string, run: Run, { notes, attempts, drafts }: Retu
     exclusions: run.origin === 'scan' ? exclusions : null };
   atom(path.join(dir, 'report.json'), JSON.stringify(report, null, 2) + '\n');
   const metric = (name: string, v: unknown) => `<div class="metric"><small>${name}</small><b>${val(v)}</b></div>`;
-  const cards = run.findings.map(f => {
+  const attribution = (label: string, refs: TestRef[]) => refs.length ? `<details><summary>${label} (${refs.length})</summary><ul>${refs.map(t =>
+    `<li>${escape(t.file)} · ${escape(t.name)}</li>`).join('')}</ul></details>` : '';
+  const card = (f: Finding) => {
     const note = notes.filter(n => n.finding === f.id).at(-1);
+    const example = boundaryExample(f);
     return `<article><details ${f.status === 'Survived' ? 'open' : ''}><summary><span class="status ${f.status}">${f.status}</span> ${f.id} · ${escape(question(f))}</summary>
     <p class="meta">${escape(f.file)} · ${f.start.line}:${f.start.column} · ${escape(f.operator)}</p>
     <p>${interpretations[f.status]}</p><div class="pair"><div class="expr"><small>Original</small><pre>${escape(f.original)}</pre></div><div class="expr"><small>Mutation</small><pre>${val(f.replacement)}</pre></div></div>
     <p><strong>Expected behavior</strong> · ${escape(note?.requirement || 'Unresolved')}</p>
+    ${example ? `<p>Proposed example · <code>${escape(example.expression)} = ${escape(example.limit)}</code></p>` : ''}
     ${note?.requirement ? '<p>Basis · User-supplied behavior note</p>' : ''}
     ${note?.equivalent ? `<p>Reviewer suspects equivalence · ${escape(note.equivalent)}</p>` : ''}
+    ${note?.deferred ? `<p>Review deferred · ${escape(note.deferred)}</p>` : ''}
+    ${attribution('Covering tests', f.coveredBy)}${attribution('Killing tests', f.killedBy)}
     ${f.reason ? `<pre class="diag">${escape(f.reason)}</pre>` : ''}
     <small>Engine ID ${escape(f.engineId)} · source SHA-256 ${f.sourceHash}</small>
     ${drafts.filter(d => d.finding === f.id).map(d => `<section><h3>AI draft</h3><p>${escape(d.explanation)}</p>
@@ -105,12 +118,23 @@ function renderSnapshot(dir: string, run: Run, { notes, attempts, drafts }: Retu
     <p><a href="verify-${escape(a.id)}/result.json">Comparison evidence</a> · <a href="verify-${escape(a.id)}/candidate.patch">Candidate patch</a></p>
     ${a.rounds.map((r,i) => `<details ${i === 0 ? 'open' : ''}><summary>Comparison ${i+1}</summary>${matrix(r)}</details>`).join('')}</section>`).join('')}
     </details></article>`;
+  };
+  const locations = new Map<string, Finding[]>();
+  for (const f of run.findings) {
+    const key = JSON.stringify([f.file, f.start.line, f.start.column, f.end.line, f.end.column]);
+    const group = locations.get(key);
+    if (group) group.push(f); else locations.set(key, [f]);
+  }
+  const cards = [...locations.values()].map(group => {
+    const [first] = group, contents = group.map(card).join('');
+    return group.length === 1 ? contents : `<section><h3>${escape(first.file)}:${first.start.line}:${first.start.column} · ${group.length} mutations</h3>${contents}</section>`;
   }).join('');
   const stale = attempts.at(-1)?.status === 'stale';
   const page = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
     <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
     <title>Blindspot · Behavior review</title><style>${css}</style></head><body><header><span class="brand">blindspot<i>.</i></span><small>Test the tests.</small></header>
     <main><h1>Behavior review</h1><p class="meta">${escape(run.created)} · ${run.origin} · <span class="status ${run.state}">${run.state}</span></p>
+    ${run.changes ? '<pre class="panel">' + escape(changeSummary(run.changes)) + '</pre>' : ''}
     ${stale ? '<p class="panel"><strong>Stale checkout.</strong> The latest verification found changed inputs. These measurements describe the saved snapshot.</p>' : ''}
     ${run.diagnostics.map(m => `<pre class="diag">${escape(m)}</pre>`).join('')}
     <div class="metrics">${metric('Baseline tests passed',run.baseline?.passed.length)}${metric('Survived',counts.Survived)}${metric('No coverage',counts.NoCoverage)}${metric('Verified targets',report.metrics.verifiedTargets)}</div>

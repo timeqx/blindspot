@@ -1,6 +1,7 @@
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { assertionReason, classifyKill, directAssertion, parsePatch } from './candidate.js';
+import { assertionReason, classifyKill, directCheck, parsePatch } from './candidate.js';
+import { changedScope } from './changes.js';
 import { check, hash, materialize, parseReport, question, type Finding } from './evidence.js';
 import { clean, safePath, scratch, selectScope, snapshot, type Snapshot } from './project.js';
 import { atom, history, render, start, terminal, unique, type Attempt, type Note, type Round, type Run } from './report.js';
@@ -19,12 +20,14 @@ function checkCheckout(root: string, old: Snapshot, budget: Budget) {
     throw new Stale('The recorded checkout no longer passes preflight. ' + message(e));
   }
 }
-function show(dir: string, run: Run) {
+function saveReport(dir: string, run: Run) {
   atom(path.join(dir, 'scan.json'), JSON.stringify(run, null, 2));
   render(dir, run);
+}
+export function printRun(dir: string, run: Run) {
   console.log(terminal(run) + '\nReport: ' + path.join(dir, 'index.html'));
 }
-export async function scan(root: string, selected: string, seconds: number) {
+export async function scan(root: string, selected: string, seconds: number, since?: string) {
   const { dir, run } = start(root, 'scan');
   const budget = new Budget(seconds);
   const began = Date.now();
@@ -35,17 +38,36 @@ export async function scan(root: string, selected: string, seconds: number) {
     const original = run.snapshot = snapshot(root, undefined, budget.check);
     work = scratch(root);
     current(original, snapshot(root, work, budget.check));
-    run.scope = selectScope(root, selected, original.files);
+    let patterns: string[];
+    if (since) {
+      run.changes = await changedScope(root, work, original.files, selected, since, budget);
+      run.scope = [...new Set(run.changes.ranges.map(r => r.file))];
+      patterns = run.changes.ranges.map(r => `${r.file}:${r.start}-${r.end}`);
+      if (!patterns.length) {
+        checkCheckout(root, original, budget);
+        run.state = 'no-changes';
+        run.diagnostics.push('No added or modified production TypeScript lines in scope. Baseline and mutation execution skipped.');
+        return { dir, run, success: true };
+      }
+    } else {
+      run.scope = selectScope(root, selected, original.files);
+      patterns = run.scope;
+    }
     await preflight(work, dir, budget);
     run.baseline = await suite(work, dir, budget, 'baseline');
     check(run.baseline.pass, 'Baseline is failing or empty. See baseline.vitest.json.');
     run.baselineRepeat = await suite(work, dir, budget, 'baseline-repeat');
     check(run.baselineRepeat.pass && sameTests(run.baseline.passed, run.baselineRepeat.passed), 'Baseline changed on repetition.');
     current(original, snapshot(work, undefined, budget.check));
-    const report = await mutate(work, dir, budget, 'scan', run.scope);
+    const report = await mutate(work, dir, budget, 'scan', patterns);
     run.raw = { file: 'scan.stryker.json', sha256: hash(readFileSync(path.join(dir, 'scan.stryker.json'))) };
     for (const [file, source] of Object.entries(report.sources)) {
       check(run.scope.includes(file) && hash(source) === original.files[file], 'Engine source does not match selected snapshot: ' + file);
+    }
+    if (run.changes) {
+      const { ranges } = run.changes;
+      check(report.findings.every(f => ranges.some(r => r.file === f.file && r.start <= f.start.line &&
+        f.end.line - Number(f.end.column === 1 && f.end.line > f.start.line) <= r.end)), 'Engine reported a mutation outside the selected changed lines.');
     }
     run.findings = report.findings;
     check(!run.findings.some(f => f.status === 'Pending'), 'Engine returned pending mutations.');
@@ -57,9 +79,9 @@ export async function scan(root: string, selected: string, seconds: number) {
     run.diagnostics.push(message(e));
   } finally {
     budget.close(); if (work) clean(work);
-    run.elapsedMs = Date.now() - began; show(dir, run);
+    run.elapsedMs = Date.now() - began; saveReport(dir, run);
   }
-  return run.state === 'complete';
+  return { dir, run, success: run.state === 'complete' };
 }
 export function analyze(root: string, file: string) {
   const bytes = readFileSync(file);
@@ -70,7 +92,8 @@ export function analyze(root: string, file: string) {
   run.diagnostics = ['Imported engine evidence. Baseline, checkout identity and overall run completion are unconfirmed.'];
   run.raw = { file: 'import.stryker.json', sha256: hash(bytes) };
   writeFileSync(path.join(dir, run.raw.file), bytes);
-  show(dir, run);
+  saveReport(dir, run);
+  printRun(dir, run);
 }
 export function find(run: Run, id: string) {
   const f = run.findings.find(f => f.id === id);
@@ -83,10 +106,10 @@ function raw(dir: string, run: Run) {
   check(hash(bytes) === run.raw.sha256, 'Saved engine report hash has changed.');
   return parseReport(JSON.parse(bytes.toString('utf8')));
 }
-export function note(dir: string, run: Run, f: Finding, rule?: string, equivalent?: string) {
+export function note(dir: string, run: Run, f: Finding, rule?: string, equivalent?: string, deferred?: string) {
   const last = history(dir).notes.filter(n => n.finding === f.id).at(-1);
-  if (rule === undefined && equivalent === undefined) return last;
-  const entry: Note = { ...last, finding: f.id, id: unique(), requirement: rule ?? last?.requirement, equivalent: equivalent ?? last?.equivalent };
+  if (rule === undefined && equivalent === undefined && deferred === undefined) return last;
+  const entry: Note = { finding: f.id, id: unique(), requirement: rule ?? last?.requirement, equivalent: equivalent ?? last?.equivalent, deferred };
   atom(path.join(dir, 'note-' + entry.id + '.json'), JSON.stringify(entry, null, 2));
   render(dir, run);
   return entry;
@@ -109,7 +132,7 @@ export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
     'Recorded source excerpt:\n' + context.source,
     ...context.tests.map(t => `Recorded tests in ${t.file}:\n${t.source ?? '(source unavailable)'}`),
     ...(!context.tests.length ? ['The report supplies no test attribution for this finding.'] : []),
-    'State your assumptions. Propose one unified diff adding a standalone .test.ts file. Assert public behavior. Preserve the old suite, production code and configuration. Blindspot will execute the comparison.'].join('\n\n');
+    'State your assumptions. Propose a unified diff adding one public-behavior test in a new or existing Vitest file. Preserve existing test lines. Include JSON test fixtures only if needed. Blindspot will execute the comparison.'].join('\n\n');
 }
 function match(report: ReturnType<typeof parseReport>, f: Finding) {
   const matches = report.findings.filter(m => m.fingerprint === f.fingerprint);
@@ -119,7 +142,7 @@ function match(report: ReturnType<typeof parseReport>, f: Finding) {
 const outcomes: Record<string, string> = {
   detected: 'The new public-behavior assertion detected this target in both comparisons.',
   ineffective: 'The expanded suite still missed this target.',
-  'needs-review': 'The named candidate test failed on the target. Review its code and failure diagnostic to determine the reason.',
+  'needs-review': 'Stryker attributed the target failure to a test in the patched file. Review the patch and diagnostic to identify the cause.',
   conflict: 'The candidate assertion fails on the original implementation. Review the requirement and expected value.',
   inconclusive: 'The execution or test attribution did not establish a candidate contribution.'
 };
@@ -139,41 +162,59 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
     intent: history(dir).notes.filter(n => n.finding === f.id).at(-1), budgetSeconds: seconds, patchHash: hash(bytes), rounds: [] };
   const began = Date.now(), budget = new Budget(seconds);
   try {
-    const candidate = parsePatch(bytes.toString('utf8'));
-    attempt.target = candidate.target;
-    check(!existsSync(path.join(root, candidate.target)), 'Candidate destination already exists in the project.');
     checkCheckout(root, scanned, budget);
+    const candidate = parsePatch(bytes.toString('utf8'), file => {
+      if (!Object.hasOwn(scanned.files, file)) return undefined;
+      const source = readFileSync(path.join(root, file));
+      if (hash(source) !== scanned.files[file]) throw new Stale('Candidate input changed since the scan: ' + file);
+      return source.toString('utf8');
+    });
+    attempt.target = candidate.target;
+    attempt.files = candidate.files.map(file => file.target);
+    const oldTests = run.baseline!.passed;
+    const oldNames = new Set(oldTests.filter(t => t.file === candidate.target).map(t => t.name));
+    const direct = directCheck(candidate, f);
+    const nameFilter = candidate.original !== undefined ? direct?.name : undefined;
+    check(!nameFilter || !oldNames.has(nameFilter), 'The appended test needs a unique name in its file.');
     const focus = [`${f.file}:${f.start.line}-${f.end.line}`];
     const compare = async (r: Round, label: string, expanded: boolean) => {
       const work = scratch(root);
       try {
         current(scanned, snapshot(root, work, budget.check));
         if (expanded) {
-          const dest = path.join(work, candidate.target);
-          mkdirSync(path.dirname(dest), { recursive: true }); writeFileSync(dest, candidate.content, { flag: 'wx' });
+          for (const file of candidate.files) {
+            const dest = path.join(work, file.target);
+            mkdirSync(path.dirname(dest), { recursive: true });
+            writeFileSync(dest, file.content, { flag: file.original === undefined ? 'wx' : 'w' });
+          }
         }
         const frozen = snapshot(work, undefined, budget.check);
         if (expanded) {
-          r.candidateOriginal = await suite(work, out, budget, label + '-candidate', candidate.target);
+          r.candidateScope = candidate.original !== undefined && !nameFilter ? 'patched-file' : 'candidate';
+          r.candidateOriginal = await suite(work, out, budget, label + '-candidate', candidate.target, nameFilter);
           if (!r.candidateOriginal.pass) {
             const { failed, errors } = r.candidateOriginal;
-            const conflict = !errors.length && directAssertion(candidate, f) && failed.some(t =>
-              t.file === candidate.target && t.messages.some(m => assertionReason(work, candidate, m)));
+            const conflict = direct && !errors.length && failed.length === 1 && failed[0].name === direct.name &&
+              failed[0].file === candidate.target && failed[0].messages.some(m => assertionReason(work, candidate.target, direct.line, m));
             return conflict ? 'conflict' : 'inconclusive';
           }
-          check(r.candidateOriginal.passed.every(t => t.file === candidate.target), 'Candidate-only test selection was ambiguous.');
+          const passed = r.candidateOriginal.passed;
+          check(passed.every(t => t.file === candidate.target) && new Set(passed.map(t => t.name)).size === passed.length &&
+            (!nameFilter || (passed.length === 1 && passed[0].name === nameFilter)), 'Candidate test selection was ambiguous.');
         }
         const baseline = await suite(work, out, budget, label + '-original');
         if (expanded) r.expandedOriginal = baseline; else r.oldOriginal = baseline;
-        const expected = [...run.baseline!.passed, ...(expanded ? r.candidateOriginal!.passed : [])];
+        const added = r.candidateOriginal?.passed.filter(t => !oldNames.has(t.name)) ?? [];
+        const expected = [...oldTests, ...added];
         check(baseline.pass && sameTests(baseline.passed, expected), 'Original suite failed or selected tests changed.');
         current(frozen, snapshot(work, undefined, budget.check));
         const target = match(await mutate(work, out, budget, label + '-mutant', focus), f);
         current(frozen, snapshot(work, undefined, budget.check));
         if (expanded) {
           r.expandedMutant = target;
-          const status = classifyKill(target, candidate, r.candidateOriginal!.passed.map(t => t.name));
-          if (status !== 'detected') return status;
+          const candidates = added.length ? added : r.candidateOriginal!.passed;
+          const status = classifyKill(target, candidate.target, candidates.map(t => t.name), direct);
+          if (status !== 'detected' || !direct) return status;
           // Stryker reports a failure message. Reproduce it to locate the assertion's own stack frame.
           const file = path.join(work, f.file);
           writeFileSync(file, materialize(readFileSync(file, 'utf8'), target));
@@ -181,7 +222,7 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
           const [failure] = r.replay.failed;
           return r.replay.failed.length === 1 && !r.replay.errors.length && sameTests(r.replay.passed, run.baseline!.passed) &&
             failure.file === candidate.target && failure.name === target.killedBy[0].name &&
-            assertionReason(work, candidate, failure.messages[0]) === target.reason ? 'detected' : 'needs-review';
+            assertionReason(work, candidate.target, direct.line, failure.messages[0]) === target.reason ? 'detected' : 'needs-review';
         }
         r.oldMutant = target;
         check(target.status === 'Survived' && (target.testsCompleted ?? 0) > 0, 'Old-suite control did not reproduce an executed survivor.');

@@ -62,12 +62,18 @@ export function snapshot(root: string, copyTo?: string, guard = () => {}): Snaps
   visit('');
   return { files, environment: env };
 }
-export function selectScope(root: string, scope: string, files: Record<string, string>) {
+export function scopePath(root: string, scope: string) {
   const rel = slash(path.relative(root, path.resolve(root, scope)));
   check(rel === '' || safePath(rel), 'Select a literal file or directory inside the project.');
-  const result = Object.keys(files).filter(f => (!rel || f === rel || f.startsWith(rel + '/')) &&
-    /\.ts$/i.test(f) && !/\.(d|spec|test|config|generated|gen)\.ts$/i.test(f) &&
-    !/(^|\/)(__tests__|tests?|fixtures|__fixtures__|scripts|tools)(\/|$)/i.test(f));
+  return rel;
+}
+export function productionFile(file: string) {
+  return /\.ts$/i.test(file) && !/\.(d|spec|test|config|generated|gen)\.ts$/i.test(file) &&
+    !/(^|\/)(__tests__|tests?|fixtures|__fixtures__|scripts|tools)(\/|$)/i.test(file);
+}
+export function selectScope(root: string, scope: string, files: Record<string, string>) {
+  const rel = scopePath(root, scope);
+  const result = Object.keys(files).filter(f => (!rel || f === rel || f.startsWith(rel + '/')) && productionFile(f));
   check(result.length, 'Scope contains no supported production TypeScript files: ' + scope);
   check(result.every(safePath), 'Selected source paths must use plain filenames without glob characters.');
   return result;

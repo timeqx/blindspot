@@ -92,14 +92,18 @@ export function materialize(source: string, f: Finding) {
   check(source.slice(a,b) === f.original, 'Replay expression differs from the recorded mutation.');
   return source.slice(0,a) + f.replacement + source.slice(b);
 }
-export function question(f: Finding) {
+export function boundaryExample(f: Finding) {
   const boundary = /^(.+?)\s*(>=|<=|>|<)\s*(-?\d+(?:\.\d+)?)$/.exec(f.original);
   if (boundary && f.replacement) {
     const [, value, op, limit] = boundary;
     const other = op.endsWith('=') ? op[0] : op + '=';
     if (f.replacement.replace(/\s/g, '') === (value + other + limit).replace(/\s/g, ''))
-      return `Should exactly ${limit} satisfy this condition?`;
+      return { expression: value.trim(), limit };
   }
+}
+export function question(f: Finding) {
+  const example = boundaryExample(f);
+  if (example) return `Should exactly ${example.limit} satisfy this condition?`;
   if (f.operator === 'ArithmeticOperator') return 'Which input distinguishes these two calculations?';
   if (f.operator === 'BlockStatement') return 'Which observable result requires this block to run?';
   if (/Conditional|Logical|Equality/.test(f.operator)) return 'When should this condition change the outcome?';

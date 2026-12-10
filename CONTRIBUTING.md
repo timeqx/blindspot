@@ -1,6 +1,6 @@
 # Contributing
 
-Use Node 26.13.1. Install dependencies with `npm ci` and `npm ci --prefix examples/shipping`. Run `npm test` and `npm run test:demo` before submitting a change.
+Use Node 26.13.1. Install dependencies with `npm ci` and `npm ci --prefix examples/shipping`. Run `npm test`, `npm run test:demo` and `npm run test:package` before submitting a change.
 
 For a behavior change, include a small fixture with an explicit requirement and a negative control. For a verification change, retain the source hash, original engine status and attribution in the evidence. Both operating-system gates exercise the actual local engines.
 
