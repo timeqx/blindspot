@@ -9,7 +9,7 @@ Blindspot generates first tests for a TypeScript module, shows which behavior ch
 
 ## Start with no tests
 
-Install the scoped package from the release archive with `npm install --save-dev ./timeqx-blindspot-0.6.0.tgz`. Its executable is `blindspot`. From your application's package directory, select one production module.
+Install Blindspot in your application with `npm install --save-dev @timeqx/blindspot`. From that package directory, select one production module.
 
 ```sh
 npx --no-install blindspot bootstrap src/shipping.ts --setup --requirement "Orders of 100 or more qualify for free shipping."
@@ -17,13 +17,15 @@ npx --no-install blindspot bootstrap src/shipping.ts --setup --requirement "Orde
 
 `--setup` installs the exact test tools as development dependencies, including an npm lockfile. Vitest's Node defaults discover the generated file beside its source. Existing Vitest configuration is respected. You can omit `--setup` once the tools are installed.
 
-Blindspot saves a preview in `.blindspot/bootstrap-<id>/`. Inspect `candidate.test.ts`, its unified diff and `bootstrap.json`. A passing preview prints its acceptance command. Accepting creates the reviewed file in the project, runs the suite twice, then measures its mutation strength. A changed checkout or edited preview requires fresh evidence. [Example setup and release notes](docs/releases/v0.6.0.md)
+Blindspot saves a preview in `.blindspot/bootstrap-<id>/`. Inspect `candidate.test.ts`, its unified diff and `bootstrap.json`. A passing preview prints its acceptance command. Accepting creates the reviewed file in the project, runs the suite twice, then measures its mutation strength. A changed checkout or edited preview requires fresh evidence. [v0.6.1 release notes](https://github.com/timeqx/blindspot/releases/tag/v0.6.1)
 
 ```sh
 npx --no-install blindspot bootstrap src/shipping.ts --accept <preview-id>
 ```
 
 **Choosing expectations.** The shipping example recognizes a single numeric `qualifiesForFreeShipping` function and an inclusive positive eligibility rule. You can supply exact examples for other functions, transformations and errors. For instance, use `--requirement 'calculateFee(0) => 0'`, or put the following array in `src/fees.examples.json` beside `src/fees.ts`. Use `--examples <path>` to select a different JSON file inside the package.
+
+Choose one expectation flag per preview. An explicit `--requirement` uses your rule even when a sibling examples file exists. An explicit `--examples` uses the file you select. Bootstrap looks for sibling examples automatically when you omit both flags.
 
 ```json
 [
@@ -68,7 +70,7 @@ Open the `index.html` path printed by the scan. Refresh it after verification to
 Build the local package with `npm ci` and `npm pack` in this repository. In the **target package**, install the resulting tarball and the pinned execution tools. Keep its npm lockfile.
 
 ```sh
-npm install --save-dev /path/to/timeqx-blindspot-0.6.0.tgz
+npm install --save-dev /path/to/timeqx-blindspot-0.6.1.tgz
 npm install --save-dev --save-exact vitest@4.1.12 @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
 npx --no-install blindspot doctor
 npx --no-install blindspot scan src/shipping.ts

@@ -8,6 +8,8 @@ The saved Ubuntu scan took 2.49 seconds. The repeated verification, including or
 
 Run `npm ci` and `npm ci --prefix examples/shipping` from the repository root. Run `npm test` for parsing and reporting controls and `npm run test:demo` for the engine-backed gates. Run `npm run test:package` to check the recorded evidence hashes, offline links and installation of the npm archive in a fresh consumer. To retain new raw reports and diagnostics, follow the manual quickstart. [Quickstart](../README.md#run-the-example)
 
+CI also runs `npm run test:published` on Windows and Ubuntu. It installs the public `@timeqx/blindspot@latest` in a fresh project, generates and accepts a first suite, and checks that the suite detects the shipping boundary mutation.
+
 | Case | Observed result |
 | --- | --- |
 | Boundary candidate | Exact target survived the old suite and was killed by the new test in both rounds. Materialized replay located the failing assertion. |

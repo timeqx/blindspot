@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { execFileSync } from 'node:child_process';
+import { spawnSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
 import { tmpdir } from 'node:os';
@@ -15,37 +15,59 @@ test('bootstrap installs a missing toolchain, distinguishes intent and accepts o
     mkdirSync(src);
     writeFileSync(path.join(root, 'package.json'), '{"name":"bootstrap-fixture","private":true,"type":"module"}');
     const module = 'src/shipping.ts', file = path.join(root, module), target = path.join(src, 'shipping.blindspot.test.ts');
-    const correct = 'export function qualifiesForFreeShipping(subtotal: number) { return subtotal >= 1000; }\n';
+    const correct = 'export function qualifiesForFreeShipping(subtotal: number) { return subtotal >= 100; }\n';
     writeFileSync(file, correct.replace('>=', '>'));
     const run = (args, expected = 0) => {
-      try {
-        const log = execFileSync(process.execPath, [cli, 'bootstrap', module, ...args], { cwd: root, encoding: 'utf8',
-          env: { ...process.env, npm_config_prefer_offline: 'true' }, stdio: ['ignore', 'pipe', 'pipe'] });
-        assert.equal(expected, 0, log); return log;
-      } catch (err) { assert.equal(err.status, expected, String(err.stdout) + String(err.stderr)); return String(err.stdout); }
+      const result = spawnSync(process.execPath, [cli, 'bootstrap', module, ...args], { cwd: root, encoding: 'utf8',
+        env: { ...process.env, npm_config_prefer_offline: 'true' } });
+      if (result.error) throw result.error;
+      const log = result.stdout + result.stderr;
+      assert.equal(result.status, expected, log); return log;
     };
     const latest = () => JSON.parse(read(path.join(out, readdirSync(out).filter(s => s.startsWith('bootstrap-')).sort().at(-1), 'bootstrap.json')));
-    const rule = ['--requirement', 'Orders of ₱1,000 or more qualify for free shipping.'];
+    const rule = ['--requirement', 'Orders of 100 or more qualify for free shipping.'];
+    assert.match(run([...rule, '--examples', 'src/shipping.examples.json', '--setup'], 1), /--requirement or --examples/);
+    assert.ok(!existsSync(out)); assert.ok(!existsSync(path.join(root, 'package-lock.json')));
     run(rule, 2); assert.equal(latest().state, 'setup-error');
     run([...rule, '--setup'], 2);
     const conflict = latest();
     assert.equal(conflict.state, 'conflict', JSON.stringify(conflict.diagnostics));
     assert.equal(conflict.first.failed.length, 1);
     assert.equal(conflict.plan.cases[0].expected.returned, true);
-    assert.equal(conflict.plan.cases[0].args[0], 1000);
+    assert.deepEqual(conflict.plan.cases.map(c => c.args), [[100], [101]]);
     assert.ok(!existsSync(target));
     run(['--accept', conflict.id], 1);
+    const sibling = path.join(src, 'shipping.examples.json');
+    writeFileSync(sibling, '[{"fn":"qualifiesForFreeShipping","args":[100],"returns":false}]');
+    const conflictLog = run(rule, 2);
+    const repeatedConflict = latest();
+    assert.equal(repeatedConflict.state, 'conflict');
+    assert.equal(repeatedConflict.plan.basis, 'requirement');
+    assert.deepEqual(repeatedConflict.plan.cases, conflict.plan.cases);
+    assert.equal(repeatedConflict.examplesFile, undefined);
+    assert.doesNotMatch(conflictLog, /--accept/);
+    run([]);
+    const legacy = latest();
+    assert.equal(legacy.state, 'ready'); assert.equal(legacy.plan.basis, 'examples');
+    // v0.6.0 saved both fields when sibling examples took precedence over a requirement.
+    legacy.requirement = rule[1];
+    writeFileSync(path.join(out, 'bootstrap-' + legacy.id, 'bootstrap.json'), JSON.stringify(legacy));
+    assert.match(run(['--accept', legacy.id], 1), /fresh preview/i);
+    assert.ok(!existsSync(target));
     writeFileSync(file, correct);
     run(['--requirement', 'Apply the holiday shipping policy.'], 2);
     assert.equal(latest().state, 'needs-clarification');
-    writeFileSync(path.join(src, 'shipping.examples.json'), '[{"fn":"qualifiesForFreeShipping","args":[1000],"returns":true}]');
-    run([]); assert.equal(latest().plan.basis, 'examples');
-    rmSync(path.join(src, 'shipping.examples.json'));
+    writeFileSync(path.join(root, 'cases.json'), '[{"fn":"qualifiesForFreeShipping","args":[100],"returns":true}]');
+    run(['--examples', 'cases.json']);
+    assert.equal(latest().examplesFile, 'cases.json');
+    assert.equal(latest().plan.cases[0].expected.returned, true);
+    rmSync(sibling);
     writeFileSync(file, "import './unavailable-module';\n" + correct);
     run(rule, 2); assert.equal(latest().state, 'setup-error');
     writeFileSync(file, correct);
-    run([]); const observed = latest();
+    const observedLog = run([]); const observed = latest();
     assert.equal(observed.state, 'ready'); assert.equal(observed.plan.basis, 'characterization');
+    assert.match(observedLog, /current behavior.*existing bug[\s\S]*--accept/i);
     assert.ok(read(path.join(out, 'bootstrap-' + observed.id, 'candidate.test.ts')).includes('toMatchInlineSnapshot('));
     assert.equal(observed.repeat.passed.length, observed.plan.cases.length);
     writeFileSync(file, correct + '\n'); run(['--accept', observed.id], 1);
