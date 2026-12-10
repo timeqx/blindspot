@@ -79,6 +79,12 @@ export function parsePatch(text: string, readOriginal: (file: string) => string 
   return { ...tests[0], files };
 }
 
+export const assertionTemplate = `For automatic attribution when the behavior fits, use this standalone layout. Substitute the actual relative module, function, input and expected literal:
+import { expect, it } from 'vitest';
+import { publicFunction } from '../src/module';
+it('checks the boundary', () => {
+  expect(publicFunction(100)).toBe(true);
+});`;
 // Recognize an isolated test or one appended top-level test using the existing imports.
 export function directCheck(candidate: Candidate, f: Finding) {
   if (candidate.files.length !== 1) return;

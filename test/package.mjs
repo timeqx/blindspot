@@ -38,7 +38,7 @@ test('the npm tarball supports offline review in a fresh consumer', t => {
   mkdirSync(consumer);
   writeFileSync(path.join(consumer, 'package.json'), '{"private":true}');
   npm(['install', '--offline', '--no-audit', '--no-fund', path.join(temp, pack[0].filename)], consumer);
-  const installed = path.join(consumer, 'node_modules', 'blindspot');
+  const installed = path.join(consumer, 'node_modules', '@timeqx', 'blindspot');
   for (const name of ['action.yml', 'skills/blindspot-review/SKILL.md']) {
     assert.equal(digest(path.join(installed, name)), digest(path.join(repo, name)));
   }

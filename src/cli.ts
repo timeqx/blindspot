@@ -8,19 +8,22 @@ import { draft } from './draft.js';
 import { clean, scratch, snapshot } from './project.js';
 import { loadRun } from './report.js';
 import { Budget, budgetSeconds, preflight } from './runner.js';
-import { analyze, find, note, printRun, prompt, scan, verify } from './workflow.js';
+import { analyze, find, inspect, note, printRun, prompt, scan, verify } from './workflow.js';
 
 const help = `blindspot.  Test the tests.
 
 From the root of a trusted local npm package:
 
   blindspot doctor
+  blindspot bootstrap <module.ts> [--setup] [--requirement "rule"] [--examples cases.json] [--budget seconds]
+  blindspot bootstrap <module.ts> --accept <preview-id> [--budget seconds]
   blindspot scan <source.ts|folder> [--budget seconds]
   blindspot scan [source.ts|folder] --since <git-ref> [--budget seconds]
   blindspot analyze --from <stryker-report.json>
   blindspot note <BS-id> (--requirement "rule" | --unresolved | --equivalent "reason" | --defer "reason")
   blindspot prompt <BS-id> [--requirement "rule"]
   blindspot draft <BS-id> [--send <preview-sha256>]
+  blindspot inspect <BS-id> --patch <candidate.patch>
   blindspot verify <BS-id> --patch <candidate.patch> [--budget seconds]
 
 Review commands use the latest run. Select an earlier run with --run <run-id>.
@@ -29,12 +32,12 @@ async function main() {
   const [command, ...args] = process.argv.slice(2);
   if (!command || ['help','--help','-h'].includes(command) || args.includes('--help')) { console.log(help); return; }
   const flags: Record<string, string[]> = {
-    doctor: ['budget'], scan: ['budget','since'], analyze: ['from'], note: ['run','requirement','unresolved','equivalent','defer'],
-    prompt: ['run','requirement'], draft: ['run','send'], verify: ['run','patch','budget']
+    doctor: ['budget'], bootstrap: ['budget','setup','requirement','examples','accept'], scan: ['budget','since'], analyze: ['from'], note: ['run','requirement','unresolved','equivalent','defer'],
+    prompt: ['run','requirement'], draft: ['run','send'], inspect: ['run','patch'], verify: ['run','patch','budget']
   };
   check(Object.hasOwn(flags, command), 'Unknown command. Use blindspot --help.');
   const { positionals, values } = parseArgs({ args, allowPositionals: true, options: Object.fromEntries(flags[command]
-    .map(key => [key, { type: key === 'unresolved' ? 'boolean' : 'string' }])) });
+    .map(key => [key, { type: ['unresolved', 'setup'].includes(key) ? 'boolean' : 'string' }])) });
   const arg = (name: string) => {
     const value = values[name];
     check(value === undefined || (typeof value === 'string' && value.trim()), 'Missing value for --' + name);
@@ -46,6 +49,12 @@ async function main() {
   const since = arg('since');
   check(since ? positionals.length <= 1 : positionals.length === (['doctor','analyze'].includes(command) ? 0 : 1), 'Unexpected or missing positional argument. Use blindspot --help.');
   const [item] = positionals;
+  if (command === 'bootstrap') {
+    const { bootstrap } = await import('./bootstrap.js');
+    if (!await bootstrap(root, item, { seconds, setup: values.setup === true, requirement: arg('requirement'),
+      examples: arg('examples'), accept: arg('accept') })) process.exitCode = 2;
+    return;
+  }
   if (command === 'analyze') { analyze(root, need('from')); return; }
   if (command === 'doctor') {
     const b = new Budget(seconds);
@@ -67,6 +76,7 @@ async function main() {
   }
   const { run, dir } = loadRun(root, arg('run'));
   const f = find(run, item);
+  if (command === 'inspect') { console.log(inspect(root, run, f, need('patch'))); return; }
   if (command === 'verify') { if (!await verify(root, dir, run, f, need('patch'), seconds)) process.exitCode = 2; return; }
   if (command === 'note') check([values.requirement, values.unresolved, values.equivalent, values.defer].filter(Boolean).length === 1,
     'Choose one of --requirement, --unresolved, --equivalent or --defer.');

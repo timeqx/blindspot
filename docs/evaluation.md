@@ -63,4 +63,16 @@ On Windows x64, Blindspot scanned pinned modules from three public repositories 
 
 Both baselines matched in each trial. For tailwind-merge, the harness re-exported the selected function through the entry point its tests import. For date-fns, a Vitest include selected the upstream `test.ts` filename. The tailwind-merge score includes nine timeouts. These results apply to the named modules and tests. [pathe](https://github.com/unjs/pathe/tree/bc7477a01f0bd60ada017add8142c9f9d69ccdc5) · [tailwind-merge](https://github.com/dcastil/tailwind-merge/tree/74c854dd4183a8a112630ad9642ca62b72d43e7f/packages/tailwind-merge) · [date-fns](https://github.com/date-fns/date-fns/tree/a9739fb3e5384a810e90d7376446f6d84ecc5029/pkgs/core)
 
-Whole-project onboarding, macOS and novice-user feedback remain unmeasured. The proposed pilot uses three compatible projects and about five developers. Compare the same mutations in counterbalanced review tasks, recording setup failures, time to explain a finding, rule decisions and interpretation errors.
+## v0.6 first-suite generation and whole-project onboarding
+
+The bootstrap acceptance fixture starts with one module, an npm manifest and zero tests. It installs the pinned tools, checks the inclusive ₱1,000 shipping rule against an exclusive implementation and preserves the failing expectation. Other cases cover a broken import, unresolved prose, documented JSON examples, observed snapshots, changed inputs before acceptance and repeat acceptance. The accepted requirement suite goes through the normal baseline and mutation scan. On Linux a separate regression exercises both timeout and cancellation after the main process exits with a detached helper retaining its output pipes.
+
+The following Windows trials used complete upstream source trees in disposable directories with Node 26.13.1. The starting source and tests were retained. No live AI request was made.
+
+| Project and revision | Onboarding outcome |
+| --- | --- |
+| [ts-extras at 3ad7025](https://github.com/sindresorhus/ts-extras/tree/3ad702542b620506aef816470dda55973d222e3d) | Its npm configuration disabled lockfile generation. After fixing setup to request the required lockfile, a documented `arrayFirst(["abc",123,true]) => "abc"` example passed twice. Accepting it produced one passing Vitest test and killed the single mutation in `source/array-first.ts`. This scan measures that generated test. The upstream project also uses Node's own test runner. |
+| [tinyspy at 3d2c9c8](https://github.com/tinylibs/tinyspy/tree/3d2c9c8550061066a07cfb5c6e97f73e544675a5) | Setup stopped at the project's declared pnpm package manager. |
+| [tiny-invariant at b5587cf](https://github.com/alexreardon/tiny-invariant/tree/b5587cf4ba45e257bce49053c3345b6614324252) | npm rejected the project's Rollup and rollup-plugin-terser peer dependency combination. Bootstrap retained the setup error. |
+
+macOS and novice-user feedback remain unmeasured. The proposed usability pilot compares the same mutations in counterbalanced review tasks, recording setup failures, time to explain a finding, rule decisions and interpretation errors.

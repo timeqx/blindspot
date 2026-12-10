@@ -1,6 +1,40 @@
 # blindspot.
 
-**Test the tests.** Blindspot shows which behavior changes a TypeScript test suite misses, records the intended rule, and checks whether a proposed test detects a specific change. It runs locally and produces an offline HTML report and versioned JSON.
+Blindspot generates first tests for a TypeScript module, shows which behavior changes a suite misses, and checks whether an additional test detects a specific change. It runs locally and produces an offline HTML report and versioned JSON.
+
+| Operation | Supported setup |
+| --- | --- |
+| Offline report import, notes and prompt export | Node 22.12 or newer |
+| Generate, execute and verify tests | Node **26.13.1**, one npm package, Vitest **4.1.12** in Node mode, Stryker **10.1.1** |
+
+## Start with no tests
+
+Install the scoped package from the release archive with `npm install --save-dev ./timeqx-blindspot-0.6.0.tgz`. Its executable is `blindspot`. From your application's package directory, select one production module.
+
+```sh
+npx --no-install blindspot bootstrap src/shipping.ts --setup --requirement "Orders of 100 or more qualify for free shipping."
+```
+
+`--setup` installs the exact test tools as development dependencies, including an npm lockfile. Vitest's Node defaults discover the generated file beside its source. Existing Vitest configuration is respected. You can omit `--setup` once the tools are installed.
+
+Blindspot saves a preview in `.blindspot/bootstrap-<id>/`. Inspect `candidate.test.ts`, its unified diff and `bootstrap.json`. A passing preview prints its acceptance command. Accepting creates the reviewed file in the project, runs the suite twice, then measures its mutation strength. A changed checkout or edited preview requires fresh evidence. [Example setup and release notes](docs/releases/v0.6.0.md)
+
+```sh
+npx --no-install blindspot bootstrap src/shipping.ts --accept <preview-id>
+```
+
+**Choosing expectations.** The shipping example recognizes a single numeric `qualifiesForFreeShipping` function and an inclusive positive eligibility rule. You can supply exact examples for other functions, transformations and errors. For instance, use `--requirement 'calculateFee(0) => 0'`, or put the following array in `src/fees.examples.json` beside `src/fees.ts`. Use `--examples <path>` to select a different JSON file inside the package.
+
+```json
+[
+  { "fn": "calculateFee", "args": [0], "returns": 0 },
+  { "fn": "calculateFee", "args": [-1], "throws": "Amount must be nonnegative" }
+]
+```
+
+Quoted expected errors match the full message. Simple source documentation such as `@example calculateFee(5) => 2` also supplies an expectation. For unsupported prose, the preview asks for concrete examples. A requirement-backed assertion failure is recorded as a conflict with its actual and expected values. Collection, import and setup failures have their own diagnostics.
+
+Without examples or a requirement, bootstrap samples supported named exports and default function declarations using typed primitive parameters, arrays, optional inputs and numeric comparisons. It records observed returns and throws in inline snapshots and reruns those exact expectations in a fresh copy. These tests document current behavior and may preserve a bug. Use explicit examples for complex parameter types. Generation and acceptance use local tools and require no AI key.
 
 ## A recorded result
 
@@ -34,7 +68,7 @@ Open the `index.html` path printed by the scan. Refresh it after verification to
 Build the local package with `npm ci` and `npm pack` in this repository. In the **target package**, install the resulting tarball and the pinned execution tools. Keep its npm lockfile.
 
 ```sh
-npm install --save-dev /path/to/blindspot-0.5.0.tgz
+npm install --save-dev /path/to/timeqx-blindspot-0.6.0.tgz
 npm install --save-dev --save-exact vitest@4.1.12 @stryker-mutator/core@10.1.1 @stryker-mutator/vitest-runner@10.1.1
 npx --no-install blindspot doctor
 npx --no-install blindspot scan src/shipping.ts
@@ -49,13 +83,14 @@ npx --no-install blindspot scan src/shipping.ts
 | `blindspot note BS-001 --requirement "rule"` | Attaches a user-supplied behavior rule. `--unresolved` clears it. `--equivalent "reason"` records a review judgment. `--defer "reason"` postpones review until the next note. |
 | `blindspot prompt BS-001` | Prints one finding, recorded source and attributed test excerpts for your assistant. `--requirement` also saves the supplied rule. |
 | `blindspot draft BS-001` | Previews one OpenAI request. Sending the reviewed request saves an explanation, assumptions and any proposed test alongside the finding. |
+| `blindspot inspect BS-001 --patch candidate.patch` | Checks the patch and reports its eligibility for automatic assertion attribution before verification. |
 | `blindspot verify BS-001 --patch candidate.patch` | Compares the old and expanded suites against a previously observed local survivor. |
 
 Finding IDs belong to one run. Review commands select the newest saved run, including imports. Pass `--run <run-id>` to choose a specific one. Scans and verifications accept `--budget <seconds>`, with a five-minute default per command. Exit code 0 indicates success, 1 an input or command error, and 2 an incomplete scan or a verification without automatic detection credit.
 
 ## Review with a coding assistant
 
-The npm tarball includes the `blindspot-review` skill. To enable it for one project, copy `node_modules/blindspot/skills/blindspot-review` into `.agents/skills/blindspot-review`. Ask your assistant to use `$blindspot-review` with a saved `report.json` and finding ID. It can review an offline artifact, carry a supplied requirement into a local prompt, and read the verifier's recorded comparison. [Skill instructions](skills/blindspot-review/SKILL.md)
+The npm tarball includes the `blindspot-review` skill. To enable it for one project, copy `node_modules/@timeqx/blindspot/skills/blindspot-review` into `.agents/skills/blindspot-review`. Ask your assistant to use `$blindspot-review` with a saved `report.json` and finding ID. It can review an offline artifact, carry a supplied requirement into a local prompt, and read the verifier's recorded comparison. [Skill instructions](skills/blindspot-review/SKILL.md)
 
 ## Verify a patch to an existing test
 
@@ -99,7 +134,7 @@ jobs:
         with:
           node-version: '26.13.1'
       - run: npm ci
-      - uses: ./node_modules/blindspot
+      - uses: ./node_modules/@timeqx/blindspot
         with:
           scope: src
           since: ${{ github.event.pull_request.base.sha }}
@@ -147,6 +182,10 @@ The tested combination is Node 26.13.1, Vitest 4.1.12 and StrykerJS 10.1.1 on Wi
 Blindspot copies project inputs into disposable directories and shares the existing `node_modules` installation. Snapshot hashes cover copied files, including manifests, configuration, source, tests and the lockfile. Exclusions include hidden files and directories, generated outputs, reports, dependencies, patches and private-key file extensions. Projects that require excluded inputs need a different setup. Source selection also excludes tests, declarations, config files and generated TypeScript.
 
 Use trusted local projects and review patches before executing them. Tests and configuration can access the machine with your permissions. Blindspot removes its provider key from the environment it passes to project processes. Dependency identity uses npm lockfiles and tool versions. Changes inside installed modules, external services and environment variables beyond the recorded allowlist can affect reproducibility. Reports retain source, test code and local execution paths.
+
+On timeout or cancellation, Blindspot closes its output streams and stops the process group or Windows process tree it launched. A helper that deliberately detaches into a separate process group can outlive the run.
+
+Provider checks use simulated responses. Live model quality remains unmeasured. Selected-module trials and complete-project onboarding have separate results, including unsupported setups. [Evaluation](docs/evaluation.md)
 
 ## Development
 

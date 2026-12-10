@@ -31,3 +31,33 @@ jobs:
         with:
           working-directory: examples/shipping
           scope: src/shipping.ts
+      - name: Pack tagged release
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
+          mkdir "$RUNNER_TEMP/release"
+          npm pack --pack-destination "$RUNNER_TEMP/release"
+          cp "docs/releases/$GITHUB_REF_NAME.md" "$RUNNER_TEMP/release/notes.md"
+      - name: Stage release files
+        if: matrix.os == 'ubuntu-latest' && github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-release
+          path: ${{ runner.temp }}/release/
+          if-no-files-found: error
+  release:
+    if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+    needs: test
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: read
+    steps:
+      - name: Publish tested GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh run download "$GITHUB_RUN_ID" --name npm-release --dir release
+          gh release create "$GITHUB_REF_NAME" release/*.tgz --verify-tag --title "Blindspot $GITHUB_REF_NAME" --notes-file release/notes.md

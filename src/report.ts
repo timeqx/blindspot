@@ -18,7 +18,7 @@ export type Attempt = { finding: string; id: string; status: string; message: st
   fingerprint?: string; budgetSeconds: number; rounds: Round[]; elapsedMs?: number; intent?: Note };
 export type Note = { finding: string; id: string; requirement?: string; equivalent?: string; deferred?: string };
 export type Draft = { finding: string; id: string; model: string; requestHash: string; requirement: string | null;
-  explanation: string; assumptions: string[]; target?: string; patchHash?: string };
+  explanation: string; assumptions: string[]; target?: string; patchHash?: string; attribution?: string };
 export const unique = () => new Date().toISOString().replace(/[-:.]/g, '') + '-' + randomUUID().slice(0, 8);
 export function start(root: string, origin: Run['origin']) {
   const id = unique();
@@ -111,6 +111,7 @@ function renderSnapshot(dir: string, run: Run, { notes, attempts, drafts }: Retu
     <small>Engine ID ${escape(f.engineId)} · source SHA-256 ${f.sourceHash}</small>
     ${drafts.filter(d => d.finding === f.id).map(d => `<section><h3>AI draft</h3><p>${escape(d.explanation)}</p>
     <p>Behavior note at drafting · ${escape(d.requirement ?? 'Unresolved')}</p>
+    ${d.attribution ? '<p>Automatic assertion attribution · ' + escape(d.attribution) + '</p>' : ''}
     ${d.assumptions.length ? '<p>Assumptions</p><ul>' + d.assumptions.map(a => '<li>' + escape(a) + '</li>').join('') + '</ul>' : ''}
     <p><a href="draft-${escape(d.id)}/request.json">Request sent</a>${d.target ? ' · <a href="draft-' + escape(d.id) + '/candidate.patch">Review proposed test</a>' : ''}</p></section>`).join('')}
     ${attempts.filter(a => a.finding === f.id).map(a => `<section><h3>Candidate · ${escape(a.status)}</h3><p>${escape(a.message)}</p>

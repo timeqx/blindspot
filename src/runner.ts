@@ -42,26 +42,36 @@ export class Budget {
     let tail = '';
     const append = (data: Buffer) => { tail = (tail + data.toString()).slice(-32768); };
     child.stdout.on('data', append); child.stderr.on('data', append);
-    let stopping: Promise<void> | undefined;
+    let finishStop: () => void;
+    const stopped = new Promise<null>(resolve => { finishStop = () => resolve(null); });
+    let stopping = false;
     this.stopChild = () => {
-      if (stopping || !child.pid) return;
-      if (process.platform === 'win32') {
+      if (stopping) return;
+      stopping = true;
+      // A detached helper may retain the write ends after the main process exits.
+      child.stdout.destroy(); child.stderr.destroy();
+      child.unref();
+      if (process.platform === 'win32' && child.pid && child.exitCode === null && child.signalCode === null) {
         const killer = spawn('taskkill.exe', ['/PID', String(child.pid), '/T', '/F'], { windowsHide: true, stdio: 'ignore' });
-        stopping = new Promise<void>(resolve => {
-          killer.once('error', () => { child.kill(); resolve(); });
-          killer.once('close', code => { if (code) child.kill(); resolve(); });
-        });
-      } else {
-        try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); }
-        stopping = Promise.resolve();
+        killer.unref();
+        const grace = setTimeout(() => { killer.kill(); child.kill(); finishStop(); }, 1000);
+        const done = () => { clearTimeout(grace); finishStop(); };
+        killer.once('error', () => { child.kill(); done(); });
+        killer.once('close', code => { if (code) child.kill(); done(); });
+        return;
       }
+      if (process.platform !== 'win32' && child.pid) {
+        try { process.kill(-child.pid, 'SIGKILL'); } catch { child.kill(); }
+      }
+      finishStop();
     };
     const timer = setTimeout(() => { this.reason = 'Total time budget exhausted'; this.stopChild?.(); }, Math.max(1, this.deadline - start));
     try {
-      const code = await new Promise<number | null>((resolve, reject) => {
+      const closed = new Promise<number | null>((resolve, reject) => {
         child.once('error', reject); child.once('close', resolve);
       });
-      await stopping;
+      const code = await Promise.race([closed, stopped]);
+      if (stopping) await stopped;
       writeFileSync(path.join(out, label + '.log'), tail);
       save(path.join(out, label + '.command.json'), { ...cmd, exitCode: code, elapsedMs: Date.now() - start });
       this.check();
@@ -83,9 +93,10 @@ export async function preflight(work: string, out: string, budget: Budget) {
   check(result.code === 0, 'Vitest configuration check failed. ' + result.tail.slice(-1500));
 }
 export type Suite = { pass: boolean; passed: TestRef[]; failed: (TestRef & { messages: string[] })[]; errors: string[]; skipped: number };
-export async function suite(work: string, out: string, budget: Budget, label: string, filter?: string, name?: string): Promise<Suite> {
+export async function suite(work: string, out: string, budget: Budget, label: string, filter?: string, name?: string, recordSnapshots = false): Promise<Suite> {
   const dest = path.join(out, label + '.vitest.json');
   const { code, tail } = await budget.run(work, [vitest, 'run', ...(filter ? [filter] : []),
+    ...(recordSnapshots ? ['--update'] : []),
     ...(name ? ['--testNamePattern', '^' + name.replace(/[.*+?^${}()|[\]\\]/g, '\\$&') + '$'] : []),
     '--maxWorkers=1', '--no-file-parallelism', '--reporter=json', '--outputFile=' + dest], out, label);
   check(existsSync(dest), 'Vitest produced no structured result. ' + tail.slice(-900));

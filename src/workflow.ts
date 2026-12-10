@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { assertionReason, classifyKill, directCheck, parsePatch } from './candidate.js';
+import { assertionReason, assertionTemplate, classifyKill, directCheck, parsePatch } from './candidate.js';
 import { changedScope } from './changes.js';
 import { check, hash, materialize, parseReport, question, type Finding } from './evidence.js';
 import { clean, safePath, scratch, selectScope, snapshot, type Snapshot } from './project.js';
@@ -126,13 +126,20 @@ export function reviewContext(dir: string, run: Run, f: Finding) {
 }
 export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
   const context = reviewContext(dir, run, f);
+  const guidance = [];
+  if (run.origin === 'import') guidance.push('This report was imported. Verification requires a completed local scan of the matching checkout.');
+  else if (run.state !== 'complete') guidance.push('Complete a fresh local scan before verifying a candidate.');
+  if (f.status === 'NoCoverage') guidance.push('Inspect test selection and coverage for this line, then scan again.');
+  else if (f.status !== 'Survived' || !f.fingerprint) guidance.push('Explain the recorded outcome and missing evidence. Verification needs an executed survivor with a replacement.');
+  else if (run.origin === 'scan' && run.state === 'complete') guidance.push('State assumptions. Preserve existing tests, production code and configuration. Propose a test-only unified diff when the rule is known.', assertionTemplate,
+    'Review the patch, then run blindspot verify ' + f.id + ' --run ' + run.id + ' --patch candidate.patch.');
   return [`Review ${f.id} (${f.file}:${f.start.line}). ${question(f)}`,
     `Engine outcome: ${f.status}. Original: ${f.original}. Replacement: ${f.replacement ?? '(unavailable)'}.`,
     `Expected behavior (user-supplied): ${entry?.requirement || 'Unresolved. Ask for the intended rule before writing an assertion.'}`,
     'Recorded source excerpt:\n' + context.source,
     ...context.tests.map(t => `Recorded tests in ${t.file}:\n${t.source ?? '(source unavailable)'}`),
     ...(!context.tests.length ? ['The report supplies no test attribution for this finding.'] : []),
-    'State your assumptions. Propose a unified diff adding one public-behavior test in a new or existing Vitest file. Preserve existing test lines. Include JSON test fixtures only if needed. Blindspot will execute the comparison.'].join('\n\n');
+    ...guidance].join('\n\n');
 }
 function match(report: ReturnType<typeof parseReport>, f: Finding) {
   const matches = report.findings.filter(m => m.fingerprint === f.fingerprint);
@@ -146,6 +153,21 @@ const outcomes: Record<string, string> = {
   conflict: 'The candidate assertion fails on the original implementation. Review the requirement and expected value.',
   inconclusive: 'The execution or test attribution did not establish a candidate contribution.'
 };
+function readCandidate(root: string, bytes: Buffer, scanned?: Snapshot) {
+  return parsePatch(bytes.toString('utf8'), file => {
+    if (!scanned || !Object.hasOwn(scanned.files, file)) return undefined;
+    const source = readFileSync(path.join(root, file));
+    if (hash(source) !== scanned.files[file]) throw new Stale('Candidate input changed since the scan: ' + file);
+    return source.toString('utf8');
+  });
+}
+export function inspect(root: string, run: Run, finding: Finding, patch: string) {
+  const candidate = readCandidate(root, readFileSync(patch), run.snapshot);
+  const eligible = directCheck(candidate, finding);
+  const local = run.origin === 'scan' && run.state === 'complete' && finding.status === 'Survived' && finding.fingerprint;
+  return [candidate.target, eligible ? 'Eligible assertion shape at line ' + eligible.line + '.' : 'Assertion attribution requires human review.',
+    local ? 'Detection requires repeated verification against the matching checkout.' : 'Verification requires a completed local scan and an originally Survived target with a recorded replacement.'].join('\n');
+}
 export async function verify(root: string, dir: string, run: Run, selected: Finding, patchFile: string, seconds: number) {
   check(run.origin === 'scan' && run.state === 'complete' && run.snapshot, 'Verification requires a completed local scan. Imported reports support review and prompts.');
   check(selected.status === 'Survived' && selected.fingerprint, 'Verification requires an originally Survived mutation with a recorded replacement.');
@@ -163,12 +185,7 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
   const began = Date.now(), budget = new Budget(seconds);
   try {
     checkCheckout(root, scanned, budget);
-    const candidate = parsePatch(bytes.toString('utf8'), file => {
-      if (!Object.hasOwn(scanned.files, file)) return undefined;
-      const source = readFileSync(path.join(root, file));
-      if (hash(source) !== scanned.files[file]) throw new Stale('Candidate input changed since the scan: ' + file);
-      return source.toString('utf8');
-    });
+    const candidate = readCandidate(root, bytes, scanned);
     attempt.target = candidate.target;
     attempt.files = candidate.files.map(file => file.target);
     const oldTests = run.baseline!.passed;

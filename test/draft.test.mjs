@@ -60,12 +60,17 @@ test('draft preview binds transmission to exactly the reviewed evidence, and sto
   send(digest,'candidate');
   const after = review(), proposed = after.drafts.at(-1), folder = path.join(dir,'draft-' + proposed.id);
   assert.equal(proposed.requirement,requirement);
+  assert.equal(proposed.attribution,'eligible shape');
+  assert.ok(JSON.parse(next.stdout).instructions.includes("import { expect, it } from 'vitest'"));
   assert.equal(proposed.requestHash,digest);
   assert.deepEqual(proposed.assumptions,['Subtotal is numeric.']);
   assert.equal(readFileSync(path.join(folder,'request.json'),'utf8'),next.stdout);
   const patch = readFileSync(path.join(folder,'candidate.patch'),'utf8');
   assert.equal(hash(patch),proposed.patchHash);
   assert.equal(parsePatch(patch).target,'test/boundary.test.ts');
+  assert.match(run(['inspect','BS-001','--patch',path.join(folder, 'candidate.patch')]).stdout, /Eligible assertion shape/);
+  assert.match(run(['prompt','BS-001']).stdout, /report was imported/);
+  assert.doesNotMatch(run(['prompt','BS-001']).stdout, /run blindspot verify/);
   assert.equal(existsSync(path.join(root,proposed.target)),false);
   assert.deepEqual(after.metrics,before.metrics);
   assert.deepEqual(after.attempts,before.attempts);

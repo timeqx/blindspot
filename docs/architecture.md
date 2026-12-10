@@ -20,6 +20,7 @@ The immutable scan, append-only notes and per-attempt results preserve earlier d
 | File | Responsibility |
 | --- | --- |
 | `src/cli.ts` | Command arguments, run selection and exit status |
+| `src/bootstrap.ts`, `src/initial-tests.ts` | Inspect one source module, generate requirement examples or observed snapshots, run the suite in fresh copies and accept the reviewed bytes before scanning |
 | `src/project.ts` | Supported package, copy exclusions, snapshots and disposable workspaces |
 | `src/changes.ts` | Git merge-base resolution, rename-aware comparison with frozen source and inclusive mutation ranges |
 | `action.yml`, `src/action.ts` | Run the same scan in CI, summarize its state and stage that run's reports for upload |

@@ -2,7 +2,7 @@
 
 **Working tagline:** Test the tests.  
 **Prepared:** 7 December 2026  
-**Implementation update:** The v0.5.0 checkout includes the TypeScript CLI, candidate verification, local reports, optional AI drafting, changed-line scanning, advisory GitHub Action and assistant skill. The plan below preserves the original proposal. For current commands and measured outcomes, see the [README](README.md) and [evaluation](docs/evaluation.md).
+**Implementation update:** v0.6.0 adds source-first test generation to the TypeScript CLI, candidate verifier, local reports, optional AI drafting, changed-line scanning, advisory GitHub Action and assistant skill. The plan below preserves the original proposal. For current commands and measured outcomes, see the [README](README.md) and [evaluation](docs/evaluation.md).
 
 ## 1. Recommendation
 

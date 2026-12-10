@@ -1,6 +1,7 @@
 {
-  "name": "blindspot",
-  "version": "0.5.0",
+  "name": "@timeqx/blindspot",
+  "version": "0.6.0",
+  "publishConfig": { "access": "public" },
   "license": "MIT",
   "description": "Find behavior changes your tests miss and verify what a new test detects.",
   "repository": { "type": "git", "url": "git+https://github.com/timeqx/blindspot.git" },
@@ -8,15 +9,16 @@
   "bin": { "blindspot": "dist/cli.js" },
   "files": ["dist", "action.yml", "skills/blindspot-review", "README.md"],
   "engines": { "node": ">=22.12.0" },
+  "dependencies": { "typescript": "5.9.3" },
+  "bundleDependencies": ["typescript"],
   "scripts": {
     "build": "tsc",
     "prepare": "npm run build",
     "test": "npm run build && node --test test/*.test.mjs",
-    "test:demo": "npm run build && node --test test/demo.mjs test/action.mjs",
+    "test:demo": "npm run build && node --test --test-concurrency=1 test/demo.mjs test/action.mjs test/bootstrap.mjs",
     "test:package": "node --test test/package.mjs"
   },
   "devDependencies": {
-    "@types/node": "22.15.30",
-    "typescript": "5.9.3"
+    "@types/node": "22.15.30"
   }
 }
