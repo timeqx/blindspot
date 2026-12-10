@@ -1,6 +1,6 @@
 {
   "name": "@timeqx/blindspot",
-  "version": "0.6.0",
+  "version": "0.6.1",
   "publishConfig": { "access": "public" },
   "license": "MIT",
   "description": "Find behavior changes your tests miss and verify what a new test detects.",
@@ -16,7 +16,8 @@
     "prepare": "npm run build",
     "test": "npm run build && node --test test/*.test.mjs",
     "test:demo": "npm run build && node --test --test-concurrency=1 test/demo.mjs test/action.mjs test/bootstrap.mjs",
-    "test:package": "node --test test/package.mjs"
+    "test:package": "node --test test/package.mjs",
+    "test:published": "node --test test/published.mjs"
   },
   "devDependencies": {
     "@types/node": "22.15.30"

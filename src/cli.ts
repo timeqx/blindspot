@@ -15,7 +15,7 @@ const help = `blindspot.  Test the tests.
 From the root of a trusted local npm package:
 
   blindspot doctor
-  blindspot bootstrap <module.ts> [--setup] [--requirement "rule"] [--examples cases.json] [--budget seconds]
+  blindspot bootstrap <module.ts> [--setup] [--requirement "rule" | --examples cases.json] [--budget seconds]
   blindspot bootstrap <module.ts> --accept <preview-id> [--budget seconds]
   blindspot scan <source.ts|folder> [--budget seconds]
   blindspot scan [source.ts|folder] --since <git-ref> [--budget seconds]

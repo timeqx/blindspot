@@ -60,6 +60,7 @@ function documentedExample(text: string, entries: Entry[]): Example | undefined 
 }
 
 export function planTests(file: string, source: string, requirement?: string, examples?: unknown): Plan {
+  check(requirement === undefined || examples === undefined, 'A test plan requires a single source of expectations.');
   const entries = exportsOf(file, source);
   const cases: Example[] = [], open: string[] = [];
   if (examples !== undefined) {
@@ -83,7 +84,7 @@ export function planTests(file: string, source: string, requirement?: string, ex
       const threshold = Number(rule[1].replaceAll(',', ''));
       check(Number.isSafeInteger(Math.ceil(threshold)) && threshold + 1 > threshold, 'Supply a representable shipping threshold.');
       for (const value of [threshold, threshold + (rule[2].toLowerCase() === 'more' ? 1 : -1)]) cases.push({ fn: predicate.name, args: [value], expected: { returned: true } });
-    } else open.push('Supply --examples with the inputs and expected outcomes for the stated requirement.');
+    } else open.push('Rerun with --examples in place of --requirement, supplying the inputs and expected outcomes.');
     return { cases, open, basis: 'requirement' };
   }
   const documented = entries.flatMap(entry => entry.docs);

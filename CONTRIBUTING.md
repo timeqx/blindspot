@@ -5,3 +5,5 @@ Use Node 26.13.1. Install dependencies with `npm ci` and `npm ci --prefix exampl
 For a behavior change, include a small fixture with an explicit requirement and a negative control. For a verification change, retain the source hash, original engine status and attribution in the evidence. Both operating-system gates exercise the actual local engines.
 
 For a bug report, include the command, versions, smallest reproducible project and the outcome you expected. Inspect reports for private source and test code before sharing excerpts. [Security reporting](SECURITY.md)
+
+If you try `bootstrap` on your own module, tell us which requirement or example you supplied, which preview state you saw, and one generated expectation you accepted or changed and why. A small anonymized example is enough. [Share feedback](https://github.com/timeqx/blindspot/issues)

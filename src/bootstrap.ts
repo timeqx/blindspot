@@ -36,6 +36,8 @@ async function setup(root: string, dir: string, budget: Budget) {
 
 function printPreview(dir: string, preview: Preview) {
   console.log('Bootstrap · ' + preview.state + (preview.plan ? ' · ' + preview.plan.basis : ''));
+  if (preview.plan?.basis === 'characterization')
+    console.log('These snapshots record current behavior and may preserve an existing bug. Review each outcome before accepting.');
   for (const diagnostic of [...preview.diagnostics, ...(preview.plan?.open ?? [])]) console.log(diagnostic);
   if (existsSync(path.join(dir, 'candidate.test.ts'))) console.log('Review test: ' + path.join(dir, 'candidate.test.ts'));
   console.log('Evidence: ' + path.join(dir, 'bootstrap.json'));
@@ -49,6 +51,8 @@ async function accept(root: string, file: string, target: string, id: string, se
   const reportFile = path.join(dir, 'bootstrap.json'), preview: Preview = json(reportFile);
   check(preview.schemaVersion === 1 && preview.id === id && preview.module === file && preview.target === target && preview.state === 'ready',
     'Acceptance requires a passing preview for this module.');
+  check(!preview.requirement || preview.plan?.basis === 'requirement',
+    'The saved tests did not use the recorded requirement. Generate a fresh preview.');
   const proposed = path.join(dir, 'candidate.test.ts');
   check(hash(readFileSync(proposed)) === preview.testHash, 'The proposed test changed. Generate a fresh preview.');
   const budget = new Budget(seconds);
@@ -89,6 +93,7 @@ export async function bootstrap(root: string, selected: string, options: Options
     check(!options.examples && !options.requirement && !options.setup, 'Use the reviewed preview by itself with --accept.');
     return accept(root, file, target, options.accept, options.seconds);
   }
+  check(!options.requirement || !options.examples, 'Choose either --requirement or --examples for this preview.');
   const id = unique(), dir = path.join(outputRoot(root), 'bootstrap-' + id);
   mkdirSync(dir);
   const preview: Preview = { schemaVersion: 1, id, module: file, target, requirement: options.requirement, state: 'setup-error', diagnostics: [] };
@@ -103,8 +108,10 @@ export async function bootstrap(root: string, selected: string, options: Options
     const frozen = snapshot(root, work, budget.check);
     preview.snapshotHash = identity(frozen);
     const sibling = file.slice(0, -3) + '.examples.json';
-    const examples = options.examples ? scopePath(root, options.examples) : Object.hasOwn(frozen.files, sibling) ? sibling : undefined;
-    if (examples) check(Object.hasOwn(frozen.files, examples) && safePath(examples), 'Select a JSON examples file in the supported project snapshot.');
+    let examples: string | undefined;
+    if (options.examples) examples = scopePath(root, options.examples);
+    else if (!options.requirement && Object.hasOwn(frozen.files, sibling)) examples = sibling;
+    if (examples !== undefined) check(Object.hasOwn(frozen.files, examples) && safePath(examples), 'Select a JSON examples file in the supported project snapshot.');
     preview.examplesFile = examples;
     const plan = preview.plan = planTests(file, read(path.join(work, file)), options.requirement, examples ? json(path.join(work, examples)) : undefined);
     const candidate = path.join(work, target), proposed = path.join(dir, 'candidate.test.ts');
