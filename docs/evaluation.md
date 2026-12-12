@@ -10,6 +10,12 @@ Run `npm ci` and `npm ci --prefix examples/shipping` from the repository root. R
 
 CI also runs `npm run test:published` on Windows and Ubuntu. It installs the public `@timeqx/blindspot@latest` in a fresh project, generates and accepts a first suite, and checks that the suite detects the shipping boundary mutation.
 
+To verify a particular published release, set `BLINDSPOT_RELEASE_VERSION` to its exact stable version and run `npm run test:published`. The consumer installs that version and asserts the installed package name and version before running bootstrap. After a future npm publication, manually running the acceptance workflow on the matching release tag performs this exact-version check on both platforms.
+
+For local Phase 1 validation, run `npm run test:adapters`. The fixtures exercise generated tests, a failing requirement, recorded observations, a surviving boundary mutation, and candidate verification with the project's runner. The TypeScript/Vitest integration suite runs with `npm run test:demo`.
+
+On 12 December 2026, the local Phase 2 pytest fixtures passed on Windows with CPython 3.13.1 and Ubuntu under WSL with CPython 3.12.16. Both used pytest 9.2.0 and Cosmic Ray 8.9.0. The shipping candidate detected the exact threshold mutation twice. Controls covered an ineffective candidate, contradictory expectations, stale inputs, invalid syntax, short-circuited comparisons, collection failures, instability and a time limit. The Windows environment fixtures also passed with pip/venv, uv 0.13.13 and Poetry 2.5.3. These fixtures exercise single-project layouts.
+
 | Case | Observed result |
 | --- | --- |
 | Boundary candidate | Exact target survived the old suite and was killed by the new test in both rounds. Materialized replay located the failing assertion. |

@@ -1,11 +1,11 @@
 name: Blindspot mutation scan
-description: Review the behavior changes a Vitest suite misses and download the scan evidence.
+description: Review the behavior changes a Vitest, Jest or pytest suite misses and download the scan evidence.
 inputs:
   working-directory:
-    description: Single npm package inside the checkout with its test tools installed.
+    description: Single project inside the checkout with its test tools installed.
     default: '.'
   scope:
-    description: Production TypeScript file or directory relative to the package.
+    description: Production JavaScript, TypeScript or Python file or directory relative to the project.
     default: '.'
   since:
     description: Optional local Git ref for a changed-line scan. Omit to scan the full scope.

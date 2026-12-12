@@ -16,9 +16,13 @@ test('the public npm executable generates, accepts and mutation-tests the first 
   };
   writeFileSync(path.join(root, 'package.json'), '{"private":true,"type":"module"}');
   copyFileSync(new URL('../examples/shipping/src/shipping.ts', import.meta.url), path.join(root, 'shipping.ts'));
+  const expected = process.env.BLINDSPOT_RELEASE_VERSION;
+  if (expected !== undefined) assert.match(expected, /^\d+\.\d+\.\d+$/, 'Supply an exact release version.');
   npm(['install', '--save-dev', '--save-exact', '--ignore-scripts', '--no-audit', '--no-fund', '--prefer-online',
-    '--registry=https://registry.npmjs.org', '@timeqx/blindspot@latest']);
+    '--registry=https://registry.npmjs.org', '@timeqx/blindspot@' + (expected ?? 'latest')]);
   const installed = read('node_modules', '@timeqx', 'blindspot', 'package.json');
+  assert.equal(installed.name, '@timeqx/blindspot');
+  if (expected !== undefined) assert.equal(installed.version, expected);
   t.diagnostic('Installed ' + installed.name + '@' + installed.version);
 
   const bootstrap = ['exec', '--no', '--', 'blindspot', 'bootstrap', 'shipping.ts'];

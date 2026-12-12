@@ -7,19 +7,20 @@ import { check } from './evidence.js';
 import { draft } from './draft.js';
 import { clean, scratch, snapshot } from './project.js';
 import { loadRun } from './report.js';
-import { Budget, budgetSeconds, preflight } from './runner.js';
+import { Budget, budgetSeconds } from './core/execution.js';
+import { discoverAdapter } from './core/adapter.js';
 import { analyze, find, inspect, note, printRun, prompt, scan, verify } from './workflow.js';
 
 const help = `blindspot.  Test the tests.
 
-From the root of a trusted local npm package:
+From the root of a trusted local project:
 
   blindspot doctor
-  blindspot bootstrap <module.ts> [--setup] [--requirement "rule" | --examples cases.json] [--budget seconds]
-  blindspot bootstrap <module.ts> --accept <preview-id> [--budget seconds]
-  blindspot scan <source.ts|folder> [--budget seconds]
-  blindspot scan [source.ts|folder] --since <git-ref> [--budget seconds]
-  blindspot analyze --from <stryker-report.json>
+  blindspot bootstrap <module> [--setup] [--requirement "rule" | --examples cases.json] [--budget seconds]
+  blindspot bootstrap <module> --accept <preview-id> [--budget seconds]
+  blindspot scan <source|folder> [--budget seconds]
+  blindspot scan [source|folder] --since <git-ref> [--budget seconds]
+  blindspot analyze --from <mutation-report.json>
   blindspot note <BS-id> (--requirement "rule" | --unresolved | --equivalent "reason" | --defer "reason")
   blindspot prompt <BS-id> [--requirement "rule"]
   blindspot draft <BS-id> [--send <preview-sha256>]
@@ -63,8 +64,12 @@ async function main() {
       snapshot(root, undefined, b.check);
       work = scratch(root); out = mkdtempSync(path.join(tmpdir(), 'blindspot-'));
       const inspected = snapshot(root, work, b.check);
-      await preflight(work, out, b);
-      console.log('Ready · single npm package · Node-mode Vitest\n' + JSON.stringify(inspected.environment, null, 2));
+      const adapter = discoverAdapter(root);
+      await adapter.preflight(work, out, b);
+      const sources = Object.keys(inspected.files).filter(adapter.productionFile);
+      const languages = [...new Set(sources.map(file => adapter.id === 'python' ? 'Python' : file.endsWith('.ts') ? 'TypeScript' : 'JavaScript'))];
+      console.log('Ready · single project · ' + adapter.framework + ' · ' + (languages.join(', ') || 'no supported source files') +
+        '\nCapabilities: ' + adapter.capabilities.join(', ') + '\n' + JSON.stringify(inspected.environment, null, 2));
     } finally { b.close(); if (out) clean(out); if (work) clean(work); }
     return;
   }

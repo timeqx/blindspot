@@ -31,7 +31,7 @@ async function git(cwd: string, args: string[], budget: Budget, input?: Buffer):
   } finally { budget.check(); }
 }
 
-export async function changedScope(root: string, work: string, files: Record<string,string>, selected: string, since: string, budget: Budget): Promise<ChangeScope> {
+export async function changedScope(root: string, work: string, files: Record<string,string>, selected: string, since: string, budget: Budget, eligible = productionFile): Promise<ChangeScope> {
   const scope = scopePath(root, selected) || '.';
   const refCommit = (await git(root, ['rev-parse', '--verify', '--end-of-options', since + '^{commit}'], budget)).toString().trim();
   const mergeBase = (await git(root, ['merge-base', '--all', refCommit, 'HEAD'], budget)).toString().trim();
@@ -59,7 +59,7 @@ export async function changedScope(root: string, work: string, files: Record<str
   for (const [file, blob] of [...originals].sort(([a], [b]) => a.localeCompare(b))) {
     budget.check();
     if (scope !== '.' && file !== scope && !file.startsWith(scope + '/')) continue;
-    if (!Object.hasOwn(files, file) || !productionFile(file)) continue;
+    if (!Object.hasOwn(files, file) || !eligible(file)) continue;
     check(safePath(file), 'Changed source paths must use plain filenames without glob characters: ' + file);
     if (!blob) {
       const source = read(path.join(work, file));

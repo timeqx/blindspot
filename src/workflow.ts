@@ -1,11 +1,12 @@
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import path from 'node:path';
-import { assertionReason, assertionTemplate, classifyKill, directCheck, parsePatch } from './candidate.js';
+import { assertionReason, assertionTemplateFor, classifyKill, directCheck, matcherReason, parsePatch } from './candidate.js';
 import { changedScope } from './changes.js';
-import { check, hash, materialize, parseReport, question, type Finding } from './evidence.js';
+import { check, hash, parseReport, question, type Finding } from './evidence.js';
 import { clean, safePath, scratch, selectScope, snapshot, type Snapshot } from './project.js';
 import { atom, history, render, start, terminal, unique, type Attempt, type Note, type Round, type Run } from './report.js';
-import { Budget, Interrupted, mutate, preflight, sameTests, suite } from './runner.js';
+import { Budget, Interrupted, sameTests } from './core/execution.js';
+import { discoverAdapter } from './core/adapter.js';
 
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 const equal = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b);
@@ -35,32 +36,36 @@ export async function scan(root: string, selected: string, seconds: number, sinc
   run.budgetSeconds = seconds; run.scope = [selected];
   try {
     // Validate the installed environment before linking its modules into scratch.
+    const adapter = discoverAdapter(root);
+    const { suite, mutate, preflight, framework } = adapter;
+    run.adapter = { id: adapter.id, framework, capabilities: adapter.capabilities };
     const original = run.snapshot = snapshot(root, undefined, budget.check);
     work = scratch(root);
     current(original, snapshot(root, work, budget.check));
     let patterns: string[];
     if (since) {
-      run.changes = await changedScope(root, work, original.files, selected, since, budget);
+      run.changes = await changedScope(root, work, original.files, selected, since, budget, adapter.productionFile);
       run.scope = [...new Set(run.changes.ranges.map(r => r.file))];
       patterns = run.changes.ranges.map(r => `${r.file}:${r.start}-${r.end}`);
       if (!patterns.length) {
         checkCheckout(root, original, budget);
         run.state = 'no-changes';
-        run.diagnostics.push('No added or modified production TypeScript lines in scope. Baseline and mutation execution skipped.');
+        run.diagnostics.push('No added or modified production source lines in scope. Baseline and mutation execution skipped.');
         return { dir, run, success: true };
       }
     } else {
-      run.scope = selectScope(root, selected, original.files);
+      run.scope = selectScope(root, selected, original.files, adapter.productionFile);
       patterns = run.scope;
     }
     await preflight(work, dir, budget);
     run.baseline = await suite(work, dir, budget, 'baseline');
-    check(run.baseline.pass, 'Baseline is failing or empty. See baseline.vitest.json.');
+    check(run.baseline.pass, 'Baseline is failing or empty. See baseline.' + framework + '.json.');
     run.baselineRepeat = await suite(work, dir, budget, 'baseline-repeat');
     check(run.baselineRepeat.pass && sameTests(run.baseline.passed, run.baselineRepeat.passed), 'Baseline changed on repetition.');
     current(original, snapshot(work, undefined, budget.check));
-    const report = await mutate(work, dir, budget, 'scan', patterns);
-    run.raw = { file: 'scan.stryker.json', sha256: hash(readFileSync(path.join(dir, 'scan.stryker.json'))) };
+    const report = await mutate(work, dir, budget, 'scan', patterns, run.baselineRepeat);
+    const rawFile = adapter.id === 'python' ? 'scan.cosmic-ray.json' : 'scan.stryker.json';
+    run.raw = { file: rawFile, sha256: hash(readFileSync(path.join(dir, rawFile))) };
     for (const [file, source] of Object.entries(report.sources)) {
       check(run.scope.includes(file) && hash(source) === original.files[file], 'Engine source does not match selected snapshot: ' + file);
     }
@@ -85,12 +90,14 @@ export async function scan(root: string, selected: string, seconds: number, sinc
 }
 export function analyze(root: string, file: string) {
   const bytes = readFileSync(file);
-  const parsed = parseReport(JSON.parse(bytes.toString('utf8')));
+  const input = JSON.parse(bytes.toString('utf8'));
+  const parsed = parseReport(input);
   const { dir, run } = start(root, 'import');
+  if (input.engine === 'cosmic-ray') run.adapter = { id: 'python', framework: 'pytest', capabilities: [] };
   run.findings = parsed.findings; run.scope = Object.keys(parsed.sources);
   run.state = parsed.findings.some(f => f.status === 'Pending') ? 'incomplete' : 'imported';
   run.diagnostics = ['Imported engine evidence. Baseline, checkout identity and overall run completion are unconfirmed.'];
-  run.raw = { file: 'import.stryker.json', sha256: hash(bytes) };
+  run.raw = { file: run.adapter?.id === 'python' ? 'import.cosmic-ray.json' : 'import.stryker.json', sha256: hash(bytes) };
   writeFileSync(path.join(dir, run.raw.file), bytes);
   saveReport(dir, run);
   printRun(dir, run);
@@ -101,7 +108,7 @@ export function find(run: Run, id: string) {
   return f;
 }
 function raw(dir: string, run: Run) {
-  check(run.raw && ['scan.stryker.json','import.stryker.json'].includes(run.raw.file), 'Missing recorded engine report.');
+  check(run.raw && /^(scan|import)\.(stryker|cosmic-ray)\.json$/.test(run.raw.file), 'Missing recorded engine report.');
   const bytes = readFileSync(path.join(dir, run.raw.file));
   check(hash(bytes) === run.raw.sha256, 'Saved engine report hash has changed.');
   return parseReport(JSON.parse(bytes.toString('utf8')));
@@ -131,7 +138,7 @@ export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
   else if (run.state !== 'complete') guidance.push('Complete a fresh local scan before verifying a candidate.');
   if (f.status === 'NoCoverage') guidance.push('Inspect test selection and coverage for this line, then scan again.');
   else if (f.status !== 'Survived' || !f.fingerprint) guidance.push('Explain the recorded outcome and missing evidence. Verification needs an executed survivor with a replacement.');
-  else if (run.origin === 'scan' && run.state === 'complete') guidance.push('State assumptions. Preserve existing tests, production code and configuration. Propose a test-only unified diff when the rule is known.', assertionTemplate,
+  else if (run.origin === 'scan' && run.state === 'complete') guidance.push('State assumptions. Preserve existing tests, production code and configuration. Propose a test-only unified diff when the rule is known.', assertionTemplateFor(run.adapter?.framework),
     'Review the patch, then run blindspot verify ' + f.id + ' --run ' + run.id + ' --patch candidate.patch.');
   return [`Review ${f.id} (${f.file}:${f.start.line}). ${question(f)}`,
     `Engine outcome: ${f.status}. Original: ${f.original}. Replacement: ${f.replacement ?? '(unavailable)'}.`,
@@ -141,7 +148,7 @@ export function prompt(dir: string, run: Run, f: Finding, entry?: Note) {
     ...(!context.tests.length ? ['The report supplies no test attribution for this finding.'] : []),
     ...guidance].join('\n\n');
 }
-function match(report: ReturnType<typeof parseReport>, f: Finding) {
+function match(report: { findings: Finding[] }, f: Finding) {
   const matches = report.findings.filter(m => m.fingerprint === f.fingerprint);
   check(matches.length === 1, 'Fresh engine report did not uniquely reproduce the target fingerprint.');
   return matches[0];
@@ -149,20 +156,21 @@ function match(report: ReturnType<typeof parseReport>, f: Finding) {
 const outcomes: Record<string, string> = {
   detected: 'The new public-behavior assertion detected this target in both comparisons.',
   ineffective: 'The expanded suite still missed this target.',
-  'needs-review': 'Stryker attributed the target failure to a test in the patched file. Review the patch and diagnostic to identify the cause.',
+  'needs-review': 'The engine attributed the target failure to a test in the patched file. Review the patch and diagnostic to identify the cause.',
   conflict: 'The candidate assertion fails on the original implementation. Review the requirement and expected value.',
   inconclusive: 'The execution or test attribution did not establish a candidate contribution.'
 };
-function readCandidate(root: string, bytes: Buffer, scanned?: Snapshot) {
+function readCandidate(root: string, bytes: Buffer, run: Run) {
+  const scanned = run.snapshot;
   return parsePatch(bytes.toString('utf8'), file => {
     if (!scanned || !Object.hasOwn(scanned.files, file)) return undefined;
     const source = readFileSync(path.join(root, file));
     if (hash(source) !== scanned.files[file]) throw new Stale('Candidate input changed since the scan: ' + file);
     return source.toString('utf8');
-  });
+  }, run.adapter?.framework);
 }
 export function inspect(root: string, run: Run, finding: Finding, patch: string) {
-  const candidate = readCandidate(root, readFileSync(patch), run.snapshot);
+  const candidate = readCandidate(root, readFileSync(patch), run);
   const eligible = directCheck(candidate, finding);
   const local = run.origin === 'scan' && run.state === 'complete' && finding.status === 'Survived' && finding.fingerprint;
   return [candidate.target, eligible ? 'Eligible assertion shape at line ' + eligible.line + '.' : 'Assertion attribution requires human review.',
@@ -185,7 +193,8 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
   const began = Date.now(), budget = new Budget(seconds);
   try {
     checkCheckout(root, scanned, budget);
-    const candidate = readCandidate(root, bytes, scanned);
+    const { suite, mutate, replay } = discoverAdapter(root);
+    const candidate = readCandidate(root, bytes, run);
     attempt.target = candidate.target;
     attempt.files = candidate.files.map(file => file.target);
     const oldTests = run.baseline!.passed;
@@ -225,21 +234,21 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
         const expected = [...oldTests, ...added];
         check(baseline.pass && sameTests(baseline.passed, expected), 'Original suite failed or selected tests changed.');
         current(frozen, snapshot(work, undefined, budget.check));
-        const target = match(await mutate(work, out, budget, label + '-mutant', focus), f);
+        const target = match(await mutate(work, out, budget, label + '-mutant', focus, baseline), f);
         current(frozen, snapshot(work, undefined, budget.check));
         if (expanded) {
           r.expandedMutant = target;
           const candidates = added.length ? added : r.candidateOriginal!.passed;
           const status = classifyKill(target, candidate.target, candidates.map(t => t.name), direct);
           if (status !== 'detected' || !direct) return status;
-          // Stryker reports a failure message. Reproduce it to locate the assertion's own stack frame.
+          // Reproduce the failure to locate the assertion's own stack frame.
           const file = path.join(work, f.file);
-          writeFileSync(file, materialize(readFileSync(file, 'utf8'), target));
+          writeFileSync(file, replay(readFileSync(file, 'utf8'), target));
           r.replay = await suite(work, out, budget, label + '-assertion-replay');
           const [failure] = r.replay.failed;
           return r.replay.failed.length === 1 && !r.replay.errors.length && sameTests(r.replay.passed, run.baseline!.passed) &&
             failure.file === candidate.target && failure.name === target.killedBy[0].name &&
-            assertionReason(work, candidate.target, direct.line, failure.messages[0]) === target.reason ? 'detected' : 'needs-review';
+            assertionReason(work, candidate.target, direct.line, failure.messages[0]) === matcherReason(target.reason) ? 'detected' : 'needs-review';
         }
         r.oldMutant = target;
         check(target.status === 'Survived' && (target.testsCompleted ?? 0) > 0, 'Old-suite control did not reproduce an executed survivor.');
@@ -256,7 +265,9 @@ export async function verify(root: string, dir: string, run: Run, selected: Find
       check(status === first, 'Repeated comparisons disagreed.');
       if (i === 2 && status !== 'ineffective') {
         const prior = attempt.rounds[0].expandedMutant!;
-        check(equal(prior.killedBy, r.expandedMutant!.killedBy) && prior.reason === r.expandedMutant!.reason, 'Failure attribution changed on repetition.');
+        const next = r.expandedMutant!;
+        check(equal(prior.killedBy, next.killedBy) && (matcherReason(prior.reason) ?? prior.reason) === (matcherReason(next.reason) ?? next.reason),
+          'Failure attribution changed on repetition.');
       }
     }
     checkCheckout(root, scanned, budget);

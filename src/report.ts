@@ -10,6 +10,7 @@ import type { ChangeScope } from './changes.js';
 export type Run = {
   schemaVersion: 1; id: string; created: string; origin: 'scan' | 'import'; state: 'incomplete' | 'complete' | 'imported' | 'stale' | 'no-changes';
   changes?: ChangeScope;
+  adapter?: { id: string; framework: string; capabilities: readonly string[] };
   diagnostics: string[]; scope: string[]; budgetSeconds?: number; snapshot?: Snapshot; baseline?: Suite; baselineRepeat?: Suite;
   findings: Finding[]; raw?: { file: string; sha256: string }; elapsedMs?: number;
 };
@@ -31,7 +32,7 @@ export function loadRun(root: string, id?: string) {
   const out = outputRoot(root);
   const pattern = /^\d{8}T\d{9}Z-[a-f0-9]{8}$/;
   id ??= readdirSync(out).filter(f => pattern.test(f) && existsSync(path.join(out, f, 'scan.json'))).sort().at(-1);
-  check(id && pattern.test(id), 'No saved run. Scan a source file or import a Stryker report first.');
+  check(id && pattern.test(id), 'No saved run. Scan a source file or import a mutation report first.');
   const dir = path.join(out, id);
   check(lstatSync(dir).isDirectory(), 'Invalid run directory.');
   const run: Run = json(path.join(dir, 'scan.json'));
@@ -56,12 +57,13 @@ function changeSummary(changes: ChangeScope) {
   return [`Changed lines since ${changes.since} · merge base ${changes.mergeBase.slice(0,12)} · scope ${changes.path}`,
     ...changes.ranges.map(r => `${r.file}:${r.start}${r.start === r.end ? '' : '-' + r.end}`)].join('\n');
 }
+export const engineName = (run: Run) => run.adapter?.id === 'python' ? 'Cosmic Ray' : 'Stryker';
 export function terminal(run: Run) {
   const { counts: c, score } = metrics(run.findings);
   return stripVTControlCharacters([`blindspot.  ${run.origin} / ${run.state}`,
     ...(run.changes ? [changeSummary(run.changes)] : []),
     `Baseline: ${run.baseline ? run.baseline.passed.length + ' passed, ' + run.baseline.failed.length + ' failed' : 'unavailable'}   Line coverage: not measured`,
-    `${c.Survived} survived   ${c.NoCoverage} uncovered   ${c.Killed} killed   ${c.Timeout} timed out   Stryker score: ${pct(score)}`,
+    `${c.Survived} survived   ${c.NoCoverage} uncovered   ${c.Killed} killed   ${c.Timeout} timed out   ${engineName(run)} score: ${pct(score)}`,
     ...run.diagnostics, ...run.findings.map(f => `${f.id}  ${f.status}  ${f.file}:${f.start.line}  ${question(f)}`)].join('\n'));
 }
 const css = `
@@ -140,10 +142,10 @@ function renderSnapshot(dir: string, run: Run, { notes, attempts, drafts }: Retu
     ${run.diagnostics.map(m => `<pre class="diag">${escape(m)}</pre>`).join('')}
     <div class="metrics">${metric('Baseline tests passed',run.baseline?.passed.length)}${metric('Survived',counts.Survived)}${metric('No coverage',counts.NoCoverage)}${metric('Verified targets',report.metrics.verifiedTargets)}</div>
     <details class="panel"><summary>Scope and measurements</summary><p>${escape(run.scope.join(', ') || 'No files recorded')}</p>
-    <p>Stryker score · ${pct(score)}. Killed and timed out mutations divided by killed, timed out, survived and uncovered mutations.</p>
+    <p>${engineName(run)} score · ${pct(score)}. Killed and timed out mutations divided by killed, timed out, survived and uncovered mutations.</p>
     <p>${Object.entries(counts).map(([s,n]) => s+' '+n).join(' · ')}</p><p>Line coverage · Not measured</p>
     <p>Exclusions · ${escape(report.exclusions?.join(', ') ?? 'See imported report')}</p></details>
     <h2>Findings</h2>${cards || '<p>No mutation findings recorded.</p>'}</main>
-    <footer><a href="report.json">Blindspot JSON</a>${run.raw ? ' · <a href="' + escape(run.raw.file) + '">Raw Stryker report</a>' : ''}</footer></body></html>`;
+    <footer><a href="report.json">Blindspot JSON</a>${run.raw ? ' · <a href="' + escape(run.raw.file) + '">Raw ' + engineName(run) + ' report</a>' : ''}</footer></body></html>`;
   atom(path.join(dir, 'index.html'), page);
 }

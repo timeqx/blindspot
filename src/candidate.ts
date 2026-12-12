@@ -1,6 +1,7 @@
 import path from 'node:path';
 import { check, type Finding } from './evidence.js';
 import { excluded, safePath, testFile } from './project.js';
+import { pythonTest } from './adapters/python/project.js';
 
 type PatchedFile = { target: string; original?: string; content: string };
 type Candidate = PatchedFile & { files: PatchedFile[] };
@@ -45,7 +46,8 @@ function patchFile(lines: string[], cursor: { i: number }, original: string | un
   return result.join('');
 }
 
-export function parsePatch(text: string, readOriginal: (file: string) => string | undefined = () => undefined): Candidate {
+export function parsePatch(text: string, readOriginal: (file: string) => string | undefined = () => undefined, framework?: string): Candidate {
+  const isTest = framework === 'pytest' ? pythonTest : testFile;
   check(Buffer.byteLength(text) <= 256_000 && !text.includes('\0'), 'Expected a text patch under 256 KB.');
   const lines = text.replace(/\r\n/g, '\n').split('\n');
   if (lines.at(-1) === '') lines.pop();
@@ -59,7 +61,7 @@ export function parsePatch(text: string, readOriginal: (file: string) => string 
     const before = lines[cursor.i++];
     const target = /^\+\+\+ b\/(.+)$/.exec(lines[cursor.i++])?.[1];
     check(target && safePath(target) && !target.split('/').some(p => excluded.includes(p.toLowerCase())), 'Invalid patch destination.');
-    const test = testFile(target);
+    const test = isTest(target);
     const fixture = /(?:^|\/)(?:tests?|__tests__)\/(?:fixtures|__fixtures__)\/.+\.json$/i.test(target) &&
       !/^(?:package(?:-lock)?|npm-shrinkwrap|(?:ts|js)config(?:\..*)?)\.json$/i.test(path.posix.basename(target));
     check(test || fixture, 'Expected a test file or a JSON test fixture destination.');
@@ -74,17 +76,24 @@ export function parsePatch(text: string, readOriginal: (file: string) => string 
     if (fixture) JSON.parse(content);
     files.push({ target, original, content });
   }
-  const tests = files.filter(file => testFile(file.target));
-  check(tests.length === 1, 'A candidate must patch exactly one Vitest test file.');
+  const tests = files.filter(file => isTest(file.target));
+  check(tests.length === 1, 'A candidate must patch exactly one test file.');
   return { ...tests[0], files };
 }
 
-export const assertionTemplate = `For automatic attribution when the behavior fits, use this standalone layout. Substitute the actual relative module, function, input and expected literal:
-import { expect, it } from 'vitest';
+export function assertionTemplateFor(framework = 'vitest') {
+  if (framework === 'pytest') return [
+    'For automatic attribution, add a standalone test_*.py file with one direct assertion. Substitute the module, function, input and expected literal.',
+    'from module import public_function', '', 'def test_boundary():', '    assert public_function(100) is True'
+  ].join('\n');
+  return `For automatic attribution when the behavior fits, use this standalone layout. Substitute the actual relative module, function, input and expected literal. For CommonJS Jest tests, use destructured require calls for both imports.
+import { expect, it } from '${framework === 'jest' ? '@jest/globals' : 'vitest'}';
 import { publicFunction } from '../src/module';
 it('checks the boundary', () => {
   expect(publicFunction(100)).toBe(true);
 });`;
+}
+export const assertionTemplate = assertionTemplateFor('vitest');
 // Recognize an isolated test or one appended top-level test using the existing imports.
 export function directCheck(candidate: Candidate, f: Finding) {
   if (candidate.files.length !== 1) return;
@@ -94,17 +103,40 @@ export function directCheck(candidate: Candidate, f: Finding) {
   const rows = content.split(/\r?\n/).map((s, i) => ({ text: s.trim(), line: i + 1 })).filter(row => row.text);
   const firstNewLine = appended ? original.split('\n').length : 1;
   const added = rows.filter(r => r.line >= firstNewLine);
-  const imports = appended ? rows.filter(r => r.line < firstNewLine && /^import\b/.test(r.text)) : added.slice(0, 2);
+  if (pythonTest(candidate.target) && f.file.endsWith('.py')) {
+    const module = f.file.replace(/^src\//, '').slice(0, -3).replaceAll('/', '.');
+    const [title, check] = appended ? added : added.slice(1);
+    if (added.length !== (appended ? 2 : 3)) return;
+    const name = /^def (test_\w+)\(\):$/.exec(title.text)?.[1];
+    const assertion = /^assert\s+([a-zA-Z]\w*)\(([^()]*)\)\s+(==|is)\s+(.+)$/.exec(check.text);
+    if (!name || !assertion) return;
+    const [, fn, args, op, expected] = assertion;
+    const imports = appended ? rows.filter(r => r.line < firstNewLine) : added.slice(0, 1);
+    if (!imports.some(r => r.text === 'from ' + module + ' import ' + fn)) return;
+    const literal = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?|True|False|None|'[\w .-]*'|"[\w .-]*")$/;
+    if (op === 'is' && !/^(True|False|None)$/.test(expected)) return;
+    if ((!args.trim() || args.split(',').every(a => literal.test(a.trim()))) && literal.test(expected))
+      return { name, line: check.line };
+    return;
+  }
+  const imports = appended ? rows.filter(r => r.line < firstNewLine && /^(?:import\b|const\s*\{.*\brequire\()/.test(r.text)) : added.slice(0, 2);
   const body = appended ? added : added.slice(2);
-  if (imports.length !== 2 || body.length !== 3 || !/^import\s*\{\s*(?:expect\s*,\s*(?:it|test)|(?:it|test)\s*,\s*expect)\s*\}\s*from\s*['"]vitest['"];?$/.test(imports[0].text)) return;
-  const imported = /^import\s*\{\s*(\w+)\s*\}\s*from\s*['"](\.[./\w-]+)['"];?$/.exec(imports[1].text);
+  if (imports.length !== 2 || body.length !== 3) return;
+  const bindings = imports.map(row => /^import\s*\{([^}]+)\}\s*from\s*['"]([^'"]+)['"];?$/.exec(row.text) ??
+    /^const\s*\{([^}]+)\}\s*=\s*require\(['"]([^'"]+)['"]\);?$/.exec(row.text));
+  const [api, imported] = bindings;
+  if (!api || !['vitest', '@jest/globals'].includes(api[2]) || !/^(?:expect,(?:it|test)|(?:it|test),expect)$/.test(api[1].replace(/\s/g, '')) ||
+    !imported || !/^\.[./\w-]+$/.test(imported[2])) return;
   const title = /^(?:it|test)\s*\(\s*(?:'([^'\\]+)'|"([^"\\]+)")\s*,\s*\(\s*\)\s*=>\s*\{$/.exec(body[0].text);
   const assertion = /^expect\s*\(\s*(\w+)\s*\(([^()]*)\)\s*\)\s*\.\s*toBe\s*\(([^()]*)\);?$/.exec(body[1].text);
-  if (!imported || !title || !assertion || assertion[1] !== imported[1] || !/^\}\s*\);?$/.test(body[2].text)) return;
-  const module = path.posix.join(path.posix.dirname(candidate.target), imported[2]).replace(/\.(js|ts)$/, '') + '.ts';
+  if (!title || !assertion || assertion[1] !== imported[1].trim() || !/^\}\s*\);?$/.test(body[2].text)) return;
+  const spec = path.posix.join(path.posix.dirname(candidate.target), imported[2]);
+  // TypeScript NodeNext imports may use the .js spelling for a .ts source.
+  const matches = spec === f.file || spec + path.posix.extname(f.file) === f.file ||
+    (f.file.endsWith('.ts') && spec.endsWith('.js') && spec.slice(0, -3) + '.ts' === f.file);
   const literal = /^(?:-?(?:0|[1-9]\d*)(?:\.\d+)?|true|false|null|'[\w .-]*'|"[\w .-]*")$/;
   const args = assertion[2].trim();
-  if (module === f.file && (!args || args.split(',').every(a => literal.test(a.trim()))) && literal.test(assertion[3].trim()))
+  if (matches && (!args || args.split(',').every(a => literal.test(a.trim()))) && literal.test(assertion[3].trim()))
     return { name: title[1] ?? title[2], line: body[1].line };
 }
 
@@ -113,11 +145,25 @@ export function classifyKill(fresh: Finding, target: string, candidateNames: str
   if (fresh.status !== 'Killed') return 'inconclusive';
   const [killer] = fresh.killedBy;
   if (fresh.missingKiller || fresh.killedBy.length !== 1 || killer.file !== target || !candidateNames.includes(killer.name)) return 'inconclusive';
-  if (direct && killer.name === direct.name && /^expected [\s\S]+ to be [\s\S]+\/\/ Object\.is equality$/.test(fresh.reason ?? '')) return 'detected';
+  if (direct && killer.name === direct.name && matcherReason(fresh.reason)) return 'detected';
   return 'needs-review';
+}
+export function matcherReason(diagnostic?: string) {
+  if (!diagnostic) return;
+  if (/^pytest assertion at [^\n]+:\d+\nassert /.test(diagnostic)) return diagnostic;
+  if (/^expected [\s\S]+ to be [\s\S]+\/\/ Object\.is equality$/.test(diagnostic)) return diagnostic;
+  // Jest includes the random Stryker sandbox path below its matcher result.
+  return /^Error: expect\(received\)\.toBe\(expected\) \/\/ Object\.is equality\n\nExpected: [^\n]+\nReceived: [^\n]+(?=\n\s+at |$)/.exec(diagnostic.replaceAll('\r\n', '\n'))?.[0];
 }
 export function assertionReason(work: string, target: string, line: number, diagnostic?: string) {
   const frame = path.join(work, target).replaceAll('\\', '/') + ':' + line + ':';
   const [first, top] = (diagnostic ?? '').split(/\r?\n/);
+  if (first === 'pytest assertion at ' + target + ':' + line) return matcherReason(diagnostic);
   if (first.startsWith('AssertionError: ') && top?.trim().startsWith('at ' + frame)) return first.slice('AssertionError: '.length);
+  const reason = matcherReason(diagnostic);
+  if (reason && diagnostic?.startsWith('Error: expect(')) {
+    const stack = diagnostic.split(/\r?\n/).find(s => /^\s+at /.test(s))?.trim().replaceAll('\\', '/');
+    if (stack && (stack.startsWith('at ' + frame) || stack.includes('(' + frame)) &&
+      /^\d+\)?$/.test(stack.slice(stack.lastIndexOf(frame) + frame.length))) return reason;
+  }
 }

@@ -39,10 +39,18 @@ test('the npm tarball supports offline review in a fresh consumer', t => {
   writeFileSync(path.join(consumer, 'package.json'), '{"private":true}');
   npm(['install', '--offline', '--no-audit', '--no-fund', path.join(temp, pack[0].filename)], consumer);
   const installed = path.join(consumer, 'node_modules', '@timeqx', 'blindspot');
-  for (const name of ['action.yml', 'skills/blindspot-review/SKILL.md']) {
+  for (const name of ['action.yml', 'skills/blindspot-review/SKILL.md', 'src/adapters/python/worker.py']) {
     assert.equal(digest(path.join(installed, name)), digest(path.join(repo, name)));
   }
   const cli = path.join(installed, json(path.join(installed, 'package.json')).bin.blindspot);
+  if (process.env.BLINDSPOT_PYTHON) {
+    const python = path.join(temp, 'python');
+    mkdirSync(python);
+    writeFileSync(path.join(python, 'rule.py'), 'def eligible(n): return n >= 100\n');
+    const result = execFileSync(process.execPath, [cli, 'bootstrap', 'rule.py', '--requirement', 'eligible(100) => true'],
+      { cwd: python, encoding: 'utf8' });
+    assert.match(result, /Bootstrap · ready/);
+  }
   const run = args => execFileSync(process.execPath, [cli, ...args], { cwd: consumer, encoding: 'utf8' });
   run(['analyze', '--from', path.join(recorded, 'scan.stryker.json')]);
   const reports = path.join(consumer, '.blindspot'), [id] = readdirSync(reports);

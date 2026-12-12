@@ -83,7 +83,7 @@ export function metrics(findings: Finding[]) {
   const valid = detected + counts.Survived + counts.NoCoverage;
   return { counts, score: valid ? 100 * detected / valid : null };
 }
-export function materialize(source: string, f: Finding) {
+export function materialize(source: string, f: Pick<Finding, 'sourceHash' | 'original' | 'replacement' | 'start' | 'end'>) {
   check(hash(source) === f.sourceHash && f.replacement !== undefined, 'Replay requires the exact recorded source and replacement.');
   const lines = source.split('\n');
   let cursor = 0;
@@ -104,9 +104,9 @@ export function boundaryExample(f: Finding) {
 export function question(f: Finding) {
   const example = boundaryExample(f);
   if (example) return `Should exactly ${example.limit} satisfy this condition?`;
-  if (f.operator === 'ArithmeticOperator') return 'Which input distinguishes these two calculations?';
+  if (f.operator === 'ArithmeticOperator' || f.operator.startsWith('ReplaceBinaryOperator_')) return 'Which input distinguishes these two calculations?';
   if (f.operator === 'BlockStatement') return 'Which observable result requires this block to run?';
-  if (/Conditional|Logical|Equality/.test(f.operator)) return 'When should this condition change the outcome?';
+  if (/Conditional|Logical|Equality|ReplaceComparisonOperator/.test(f.operator)) return 'When should this condition change the outcome?';
   return 'What observable behavior distinguishes these versions?';
 }
 export const interpretations: Record<Status, string> = {

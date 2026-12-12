@@ -2,7 +2,7 @@ import { appendFileSync, copyFileSync, lstatSync, mkdirSync, realpathSync } from
 import path from 'node:path';
 import { stripVTControlCharacters } from 'node:util';
 import { check, metrics, question } from './evidence.js';
-import { escape, type Run } from './report.js';
+import { engineName, escape, type Run } from './report.js';
 import { budgetSeconds } from './runner.js';
 import { scan } from './workflow.js';
 
@@ -20,7 +20,7 @@ function scanSummary(run: Run) {
   }
   if (run.state === 'complete') {
     const { counts, score } = metrics(run.findings);
-    lines.push('', 'Stryker score · **' + (score === null ? 'unavailable' : Number(score.toFixed(1)) + '%') + '**',
+    lines.push('', engineName(run) + ' score · **' + (score === null ? 'unavailable' : Number(score.toFixed(1)) + '%') + '**',
       '', Object.entries(counts).filter(([, n]) => n > 0).map(([status, n]) => `${status} ${n}`).join(' · ') || 'No mutations generated.');
     const review = run.findings.filter(f => f.status === 'Survived' || f.status === 'NoCoverage').slice(0, 5);
     if (review.length) {
@@ -29,7 +29,7 @@ function scanSummary(run: Run) {
         (f.status === 'NoCoverage' ? 'Check which tests execute this line.' : question(f))).join('\n\n')));
     }
   } else if (run.state === 'no-changes') {
-    lines.push('', 'No eligible TypeScript lines changed. Baseline and mutation execution were skipped.');
+    lines.push('', 'No eligible production lines changed. Baseline and mutation execution were skipped.');
   } else {
     lines.push('', '**Execution error** · The scan could not establish a completed result.', '', literal(run.diagnostics.join('\n')));
   }
@@ -52,8 +52,9 @@ async function main() {
   mkdirSync(artifact);
   const files = ['index.html', 'report.json'];
   if (run.raw) files.push(run.raw.file);
-  if (run.baseline) files.push('baseline.vitest.json');
-  if (run.baselineRepeat) files.push('baseline-repeat.vitest.json');
+  const framework = run.adapter?.framework ?? 'vitest';
+  if (run.baseline) files.push('baseline.' + framework + '.json');
+  if (run.baselineRepeat) files.push('baseline-repeat.' + framework + '.json');
   for (const name of files) {
     const source = path.join(dir, name);
     check(lstatSync(source).isFile(), 'Expected a regular report file.');
